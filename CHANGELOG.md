@@ -8,6 +8,20 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.75.0] — 2026-12-30
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.75.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no manual re-plan.
+
+### Changed
+
+- **An apply run's `review` and `summary` jobs run on your `runs_on` runner instead of `ubuntu-slim`.** Both hold the App key. On a private repository they bill at that runner's rate. On a self-hosted pool they wait while it is busy, so 🚀 appears only once a runner takes `review`. When the pool goes away during an apply, the result comment can be missing, the gate is not refreshed and later applies of the pull request wait, until a runner returns or the run ends (`docs/troubleshooting.md` §Engine jobs stay queued with no runner). On a reused self-hosted runner, whatever an earlier job left on the machine runs beside the key (`docs/hardening.md`).
+- **`doctor` reads the repository settings up to eight at a time.** Its findings are the same.
+- **The engine reads `gh` from disk beside its first call.** On a fresh runner that call starts sooner.
+
+### Fixed
+
+- **The result comment of a one-cell apply ignores a `CELLS` variable set on a self-hosted runner.** The variable could point the comment at other files.
+
 ## [0.74.2] — 2026-12-30
 
 Tags `ffa78a9`.
