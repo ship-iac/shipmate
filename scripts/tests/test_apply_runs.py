@@ -2,7 +2,9 @@
 compared whole."""
 
 import json
+import threading
 import urllib.parse
+from functools import partial
 
 import _shipmate
 import pytest
@@ -99,11 +101,13 @@ def test_every_page_of_every_listing_is_read():
     ]
 
 
-def test_a_failed_second_page_makes_the_listing_incomplete():
-    """Mutation: `continue` past a page that returns None without clearing `complete` -- red."""
-    first = [_apply(1000 + i, pr="8") for i in range(100)]
-    got = _call({_listing("pending"): {"workflow_runs": first}}, fail={_listing("pending", 2)})
-    assert got == ([], False)
+@pytest.mark.parametrize("listing", [_recent, *(partial(_listing, s) for s in _STATUSES)])
+def test_a_failed_second_page_makes_the_listing_incomplete_and_keeps_page_one(listing):
+    """Mutations: `continue` past a page that returns None without clearing `complete` -- red; drop
+    the rows of an incomplete listing -- red."""
+    first = [_apply(1000 + i, pr="8") for i in range(99)] + [_apply(5)]
+    got = _call({listing(): {"workflow_runs": first}}, fail={listing(page=2)})
+    assert got == ([_row(5)], False)
 
 
 @pytest.mark.parametrize("failed", _LISTINGS)
@@ -116,13 +120,13 @@ def test_one_failed_listing_makes_the_answer_incomplete(failed):
 
 @pytest.mark.parametrize("short", _LISTINGS)
 def test_a_counted_listing_short_of_its_total_count_is_incomplete(short):
-    """Uncounted, the same listing is complete: `apply-queue` reads it so. Mutations: drop
-    `counted=counted` -- red; pass `counted=True` always -- red; count all but one listing -- red
-    for that one."""
+    """The run it does return is kept. Uncounted, the same listing is complete: `apply-queue` reads
+    it so. Mutations: drop the rows of an incomplete listing -- red; drop `counted=counted` -- red;
+    pass `counted=True` always -- red; count all but one listing -- red for that one."""
     pages = {path: {"total_count": 0, "workflow_runs": []} for path in _LISTINGS}
     pages[short] = {"total_count": 2, "workflow_runs": [_apply(5)]}
     counted = _shipmate.apply_runs("o/r", "7", "shipmate-iac", run=_Gh(pages), counted=True)
-    assert (counted, _call(pages)) == (([], False), ([_row(5)], True))
+    assert (counted, _call(pages)) == (([_row(5)], False), ([_row(5)], True))
 
 
 def test_an_int_pull_request_number_raises_before_any_read():
@@ -134,9 +138,10 @@ def test_an_int_pull_request_number_raises_before_any_read():
     assert run.calls == []
 
 
-def test_a_malformed_page_makes_the_listing_incomplete():
-    """Mutations: drop the `isinstance(got, list)` check -- red (TypeError); drop the
-    `all(isinstance(i, dict) ...)` check -- red (AttributeError)."""
+def test_a_malformed_page_makes_the_listing_incomplete_and_adds_nothing():
+    """Mutations: keep the rows of a malformed page -- red; drop the `isinstance(got, list)`
+    check -- red (TypeError); drop the `all(isinstance(i, dict) ...)` check -- red
+    (AttributeError)."""
     assert _call({_listing("queued"): {"workflow_runs": 5}}) == ([], False)
     assert _call({_listing("queued"): {"workflow_runs": [_apply(5), 7]}}) == ([], False)
 
@@ -344,6 +349,25 @@ def test_a_run_listed_completed_is_live_for_no_reader(reader):
     assert _found(reader, "2026-12-01T11:50:00Z", "completed") == ([], True)
 
 
+def test_the_listings_are_never_read_at_once():
+    """Each read waits up to 0.1 s for a second one to start before it answers. Mutation: read
+    `waiting` and `in_progress` in two threads -- red."""
+    busy, met = threading.Lock(), threading.Event()
+
+    def run(argv):
+        if not busy.acquire(blocking=False):
+            met.set()
+            return json.dumps({"total_count": 0, "workflow_runs": []})
+        try:
+            met.wait(0.1)
+            return json.dumps({"total_count": 0, "workflow_runs": []})
+        finally:
+            busy.release()
+
+    assert _shipmate.live_plan_runs("o/r", "7", run=run, counted=True) == ([], True)
+    assert not met.is_set()
+
+
 def test_the_listings_carry_one_timestamp_and_include_its_second(monkeypatch):
     """The clock moves two seconds per read. No run is live: six empty listings are complete.
     Mutations: read the clock per listing -- red; `<` for `<=` or `>` for `>=` -- red; list the
@@ -472,8 +496,9 @@ def test_a_runs_listing_past_ten_full_pages_is_incomplete():
         _listing("pending", p): {"workflow_runs": [_apply(p * 100 + i, pr="8") for i in range(100)]}
         for p in range(1, 11)
     }
-    pages[_listing("pending", 11)] = {"workflow_runs": [_apply(5000, pr="8")]}
-    assert _call(pages) == ([], False)
+    pages[_listing("pending", 10)]["workflow_runs"][99] = _apply(1099)
+    pages[_listing("pending", 11)] = {"workflow_runs": [_apply(5000)]}
+    assert _call(pages) == ([_row(1099)], False)
 
 
 @pytest.mark.parametrize("bad", [True, -5, "123"], ids=["bool", "negative", "string"])

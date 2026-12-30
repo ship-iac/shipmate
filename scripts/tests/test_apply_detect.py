@@ -2251,6 +2251,33 @@ def test_a_run_an_incomplete_listing_showed_is_waited_for(monkeypatch, tmp_path)
     assert _refused(out) == f"refusal={_TIMEOUT_9}\nrefused_by_rule=true\n"
 
 
+def test_a_run_on_page_one_of_a_listing_that_grew_is_waited_for(monkeypatch, tmp_path):
+    """Run 9 is on page one of 101 recent runs, and one more run is dispatched before page two is
+    read, so the counts disagree. Run 9 then ends, having replanned the cell. Mutation: drop the
+    rows of an incomplete listing (the cell applies)."""
+    out = _apply_env(monkeypatch, tmp_path)
+    clock = fake_clock(monkeypatch, ad)
+    ended = [dispatched_plan(i, "7", status="completed") for i in range(100, 200)]
+    grown = [
+        {"total_count": 101, "workflow_runs": [_LIVE_9, *ended[:99]]},
+        {"total_count": 102, "workflow_runs": ended[98:]},
+    ]
+    later = {"total_count": 1, "workflow_runs": [dispatched_plan(9, PR_NUMBER, "completed")]}
+    first = iter([grown[0]])
+    answers = {
+        **dict(base_answers("acme/iac")),
+        _LISTINGS[0]: lambda: json.dumps(next(first, later)),
+        _LISTINGS[0].replace("&page=1", "&page=2"): json.dumps(grown[1]),
+        "repos/acme/iac/actions/runs/9": json.dumps(
+            {"id": 9, "status": "completed", "run_attempt": 1}
+        ),
+    }
+    checks = [_apply_check("stacks/app", plan_run="9", cells=1)]
+    _stub_apply(monkeypatch, {"stacks/app": set()}, checks, answers=answers)
+    assert _refused(out) == f"refusal={_replanned(9)}\nrefused_by_rule=true\n"
+    assert clock.sleeps == [30, 5]
+
+
 def test_a_waited_run_unreadable_until_the_deadline_fails(monkeypatch, tmp_path):
     """Run 9 drops off complete listings and every by-id read fails. Mutation: treat a failed
     by-id read as `completed` (the cell applies)."""

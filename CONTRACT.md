@@ -1919,7 +1919,8 @@ whose status is not `completed` counts as live; `workflow_dispatch` runs are
 read with one listing of those created in the last 15 minutes, whatever their
 status, then one of the older ones per live status (`requested`, `pending`,
 `queued`, `waiting`, `in_progress`). A listing that fails or answers malformed, or a runs
-listing past ten pages, refuses too. The refusal collects every cause found under ``no cell
+listing past ten pages, refuses too: 1,000 or more dispatched runs in the last
+15 minutes, ended ones included, do that. The refusal collects every cause found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``:
 ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a

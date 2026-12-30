@@ -1130,16 +1130,18 @@ JOB_PAGES = 78
 PAGINATE_PAGES = JOB_PAGES
 
 
-def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
+def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0, seen=None):
     """Every item of `field` across the pages of listing `path`, or None when a page fails, is
     malformed, or the listing runs past `max_pages` pages; the cause prints as one warning.
     With `counted`, also None unless every page advertises an int `total_count` equal to the
     items returned, and every item carries a distinct int `id`: a listing that hides an item it
     counts, or repeats one in its place, is incomplete. Such a listing is read again from page 1,
     up to `rereads` more times, each noted on stderr, before it reads None: a run may be writing
-    checks while it is read."""
+    checks while it is read. A list `seen` gets every item of each well-formed page read, also
+    when the answer is None; an item read twice is in it twice."""
+    seen = [] if seen is None else seen
     for left in range(rereads, -1, -1):
-        items, cause, moved = _read_pages(path, field, run, counted, max_pages)
+        items, cause, moved = _read_pages(path, field, run, counted, max_pages, seen)
         if items is not None:
             return items
         if not (moved and left):
@@ -1149,10 +1151,10 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     return None
 
 
-def _read_pages(path, field, run, counted, max_pages):
+def _read_pages(path, field, run, counted, max_pages, seen):
     """One read of `_pages`: `(items, None, False)`, or `(None, cause, moved)` with the
     warning text and whether another read can be complete: the rows and their count disagree, or
-    a row repeats."""
+    a row repeats. `seen` gets the rows of each well-formed page."""
     items, totals = [], []
     for page in range(1, max_pages + 1):
         sep = "&" if "?" in path else "?"
@@ -1165,6 +1167,7 @@ def _read_pages(path, field, run, counted, max_pages):
         if not isinstance(got, list) or not all(isinstance(i, dict) for i in got):
             return None, f"page {page} of {command_data(path)} is malformed", False
         items += got
+        seen += got
         totals.append(body.get("total_count"))
         if len(got) < _PAGE:
             if counted and not all(type(t) is int and t == len(items) for t in totals):
@@ -1206,7 +1209,8 @@ def _live_dispatch_runs(repo, workflow_file, run=None, *, counted=False):
     status, a non-string one included, is live. A recent run that ends during the later reads
     still counts as live. `complete` is false when a page fails or is malformed, a listing is short
     of its `total_count` with `counted`, or a live run fails `_listed_run` with `display_title` and
-    `event` (that run is left out).
+    `event` (that run is left out). The live runs an incomplete listing did return are kept: a
+    caller that waits for a run must not lose one it was shown.
 
     Can be missed: a run older than `RECENT_RUNS` whose status changes between listings other
     than forward along that order (back to `queued` between two jobs, or into or out of `waiting`
@@ -1220,16 +1224,17 @@ def _live_dispatch_runs(repo, workflow_file, run=None, *, counted=False):
     filters += [f"status={status}&created={older}" for status in LIVE_RUN_STATUSES]
     runs, complete = {}, True
     for query in filters:
+        rows = []
         page = _pages(
             f"repos/{repo}/actions/workflows/{workflow_file}/runs?event=workflow_dispatch&{query}",
             "workflow_runs",
             run,
             counted=counted,
+            seen=rows,
         )
         if page is None:
             complete = False
-            continue
-        for r in page:
+        for r in rows:
             if r.get("status") == "completed":
                 continue
             if not _listed_run(r, "display_title", "event"):
