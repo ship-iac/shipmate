@@ -7,6 +7,7 @@ and `repos/<owner>/<repo>/rulesets`, gh 2.107.0 with a user token, stdout and st
 to separate files (no TTY), `<name>.exit` the exit status. No byte changed.
 """
 
+import concurrent.futures
 import contextlib
 import inspect
 import io
@@ -15,12 +16,13 @@ import os
 import pathlib
 import subprocess
 import sys
+import threading
 import time
 import types
 
 import _shipmate
 import pytest
-from _loader import API_VERSION_ARGS, ENGINE, bash_only, write_stub
+from _loader import API_VERSION_ARGS, ENGINE, SCRIPTS, bash_only, write_stub
 from _shipmate import (
     ERROR_BODY_CAP,
     NO_RULESETS_MESSAGE,
@@ -2405,3 +2407,229 @@ def test_a_terramate_call_reads_git_paths_unquoted(tmp_path, monkeypatch):
     assert _shipmate.run(["terramate", "list"]) == "false\nkept\n"
     with pytest.raises(SystemExit):
         _shipmate.run(["git", "config", "core.quotePath"])
+
+
+@pytest.fixture
+def gh_load(monkeypatch):
+    """The process before its first `gh` call. Returns `fake(thread)`, which stands `thread` in
+    for `threading.Thread` in `_shipmate` alone."""
+    monkeypatch.setattr(_shipmate, "_gh_load", threading.Lock())
+
+    def fake(thread):
+        monkeypatch.setattr(_shipmate, "threading", types.SimpleNamespace(Thread=thread))
+
+    return fake
+
+
+def _answered(args, **kwargs):
+    return subprocess.CompletedProcess(args, 0, b"out", b"")
+
+
+def test_the_first_gh_call_starts_the_read_before_it_and_no_other_call_does(monkeypatch, gh_load):
+    """Mutations: start the read after `subprocess.run`; start it on every `gh` call; start it
+    for every program; start it above the deadline check (it precedes `git`)."""
+    events = []
+
+    class Thread:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            events.append("read")
+
+    def child(args, **kwargs):
+        events.append(args[0])
+        return _answered(args)
+
+    gh_load(Thread)
+    monkeypatch.setattr(subprocess, "run", child)
+    with gh_deadline(0), pytest.raises(SystemExit):
+        run(["gh", "api", "x"])
+    for program in ("git", "terramate", "gh", "gh"):
+        run([program, "x"])
+    assert events == ["git", "terramate", "read", "gh", "gh"]
+
+
+def test_eight_first_calls_at_once_start_one_read(monkeypatch, gh_load):
+    """Every caller waits, in `start` or in its `gh` call, until all eight have arrived.
+    Mutation: a plain flag, tested before the start and set after it (eight reads)."""
+    arrived = threading.Barrier(8, timeout=10)
+    starters = []
+
+    class Thread:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            starters.append(threading.get_ident())
+            arrived.wait()
+
+    def child(args, **kwargs):
+        if threading.get_ident() not in starters:
+            arrived.wait()
+        return _answered(args)
+
+    gh_load(Thread)
+    monkeypatch.setattr(subprocess, "run", child)
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        calls = [pool.submit(run, ["gh", "api", "x"]) for _ in range(8)]
+        assert [c.result() for c in calls] == ["out"] * 8
+    assert len(starters) == 1
+
+
+def test_a_read_that_cannot_start_leaves_the_call_as_it_was(monkeypatch, gh_load):
+    """Mutation: drop the `RuntimeError` handler."""
+
+    class Thread:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    gh_load(Thread)
+    monkeypatch.setattr(subprocess, "run", _answered)
+    assert run(["gh", "api", "x"]) == "out"
+
+
+#: `which` finds an extensionless stub, and FIFOs exist, on POSIX only.
+_posix_only = pytest.mark.skipif(os.name == "nt", reason="needs POSIX executables and FIFOs")
+_MIB = 1024 * 1024
+
+
+@_posix_only
+@pytest.mark.parametrize(
+    ("env", "loaded"),
+    [
+        (None, "process"),
+        ({"PATH": "{tmp}/child"}, "child"),
+        ({}, "default"),
+        ({"PATH": ""}, None),
+    ],
+    ids=["inherited", "another-path", "no-path", "empty-path"],
+)
+def test_the_read_takes_the_whole_gh_the_call_would_start(
+    monkeypatch, tmp_path, gh_load, env, loaded
+):
+    """Mutations: ignore `env` (`another-path` and `empty-path` read the process's `gh`); pass
+    `env.get("PATH")` to `which` (`no-path` reads it); read once instead of to the end; read in
+    one piece."""
+    for name in ("process", "child", "default"):
+        (tmp_path / name).mkdir()
+        gh = tmp_path / name / "gh"
+        gh.write_bytes(b"x" * (2 * _MIB + 5))
+        gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "process"))
+    monkeypatch.setattr(os, "defpath", str(tmp_path / "default"))
+    if env is not None:
+        env = {k: v.replace("{tmp}", str(tmp_path)) for k, v in env.items()}
+    threads, opened, pieces, envs = [], [], [], []
+
+    class File(io.FileIO):
+        def read(self, size=-1):
+            data = super().read(size)
+            pieces.append(len(data))
+            return data
+
+    def open_recorded(path, *args, **kwargs):
+        opened.append(path)
+        return File(path)
+
+    def thread(**kwargs):
+        threads.append(threading.Thread(**kwargs))
+        return threads[-1]
+
+    def child(args, **kwargs):
+        envs.append(kwargs["env"])
+        return _answered(args)
+
+    gh_load(thread)
+    monkeypatch.setattr(_shipmate, "open", open_recorded, raising=False)
+    monkeypatch.setattr(subprocess, "run", child)
+    assert run(["gh", "api", "x"], env=env) == "out"
+    (reader,) = threads
+    reader.join(10)
+    assert not reader.is_alive()
+    assert envs == [env]
+    assert (opened, pieces) == (
+        ([str(tmp_path / loaded / "gh")], [_MIB, _MIB, 5, 0]) if loaded else ([], [])
+    )
+
+
+#: One `gh` call, then the end of its reader, so an error the reader prints is in stderr. With
+#: `taken` the call is not the first, so nothing is read.
+_ONE_CALL = """\
+import sys, threading
+import _shipmate
+if sys.argv[1] == "taken":
+    _shipmate._gh_load.acquire()
+try:
+    _shipmate.run(["gh", "api", "x"])
+finally:
+    for t in threading.enumerate():
+        if t is not threading.main_thread():
+            t.join()
+"""
+
+
+@_posix_only
+@pytest.mark.parametrize("gh", ["missing", "unreadable"])
+def test_a_gh_that_cannot_be_read_fails_as_it_does_without_the_read(tmp_path, gh):
+    """Mutations: drop the `OSError` handler (`unreadable` prints a traceback); open what
+    `which` returned unchecked (`missing` prints one)."""
+    if gh == "unreadable":
+        write_stub(tmp_path, "gh", "exit 1")
+        (tmp_path / "gh").chmod(0o111)
+    env = {"PATH": str(tmp_path), "PYTHONPATH": str(SCRIPTS)}
+    first, later = (
+        subprocess.run(
+            [sys.executable, "-c", _ONE_CALL, lock],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        for lock in ("free", "taken")
+    )
+    assert later.returncode == 1
+    assert (first.returncode, first.stdout, first.stderr) == (1, later.stdout, later.stderr)
+
+
+#: A script whose `gh` is the FIFO in argv; it ends once its stdin does.
+_BLOCKED_READ = """\
+import shutil, subprocess, sys
+import _shipmate
+shutil.which = lambda *args, **kwargs: sys.argv[1]
+subprocess.run = lambda args, **kwargs: subprocess.CompletedProcess(args, 0, b"", b"")
+_shipmate.run(["gh", "api", "x"])
+sys.stdin.read()
+"""
+
+
+@_posix_only
+def test_a_script_ends_without_waiting_for_the_read(tmp_path):
+    """The write end opens only once the reader has the FIFO open, and stays open with nothing
+    written, so the read never returns. Mutation: a thread that is not a daemon."""
+    fifo = tmp_path / "gh"
+    os.mkfifo(fifo)
+    script = subprocess.Popen(
+        [sys.executable, "-c", _BLOCKED_READ, str(fifo)],
+        env={**os.environ, "PYTHONPATH": str(SCRIPTS)},
+        stdin=subprocess.PIPE,
+    )
+    writer = None
+    try:
+        end = time.monotonic() + 20
+        while writer is None:
+            try:
+                writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError:
+                assert time.monotonic() < end, "no reader opened the FIFO"
+                time.sleep(0.01)
+        script.communicate(timeout=10)
+        assert script.returncode == 0
+    finally:
+        script.kill()
+        script.wait()
+        if writer is not None:
+            os.close(writer)

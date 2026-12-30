@@ -10,7 +10,7 @@ import re
 import shlex
 
 import pytest
-from _loader import action_steps, bash_only, run_step
+from _loader import action_steps, bash_only, run_lines, run_step
 
 _END = 'echo "permission=$perm" >> "$GITHUB_OUTPUT"'
 _PIPE = re.compile(r"(?<!\|)\|(?!\|)")
@@ -39,6 +39,17 @@ def _permission_block():
 def test_the_permission_call_runs_on_the_workflow_token():
     """Mutation: prefix the call with `GH_TOKEN="$APP_TOKEN"`."""
     assert _permission_block().splitlines()[0].strip() == _CALL
+
+
+#: The `gh` program read into the page cache beside the call, which then does not wait for each
+#: piece of it from a cold disk.
+_LOAD = 'cat "$(command -v gh)" > /dev/null 2>&1 &'
+
+
+def test_the_step_starts_loading_gh_before_its_first_call():
+    """Mutations: delete the line; move it below the call; drop its `&`."""
+    (step,) = [s for s in action_steps("comment-ops") if s.get("id") == "permission"]
+    assert run_lines(step)[:3] == ["set -euo pipefail", _LOAD, _CALL]
 
 
 def test_permission_read_is_not_a_pipeline():

@@ -731,8 +731,8 @@ def test_the_authorize_step_binds_exactly_this_env():
 _GATHER_HEAD = "e" * 40
 
 #: A `gh` that logs the endpoint each call reads, and the token it read it with, and answers it
-#: as the API does after `--jq`; the check-runs listing answers `$FAKE_LISTING` and exits
-#: `$FAKE_LISTING_RC`.
+#: as the API does after `--jq`; `mergeable` is null before pull request read `$FAKE_KNOWN_AT`,
+#: and the check-runs listing answers `$FAKE_LISTING` and exits `$FAKE_LISTING_RC`.
 _GATHER_GH = f"""\
 for a in "$@"; do
   if [[ "$a" == repos/* || "$a" == graphql ]]; then
@@ -742,7 +742,9 @@ for a in "$@"; do
   fi
 done
 if [[ "$*" == *pulls/* ]]; then
-  echo '{{"mergeable": true, "mergeable_state": "clean", "head": {{"sha": "{_GATHER_HEAD}"}}}}'
+  known=null
+  if [ "$(grep -c pulls/ endpoints.txt)" -ge "$FAKE_KNOWN_AT" ]; then known=true; fi
+  echo '{{"mergeable": '$known', "mergeable_state": "clean", "head": {{"sha": "{_GATHER_HEAD}"}}}}'
 elif [[ "$*" == *graphql* ]]; then
   echo APPROVED
 elif [[ "$*" == */check-runs* ]]; then
@@ -766,10 +768,12 @@ _GATHER_LISTING = (
 )
 
 
-def _gather(tmp_path, listing=_GATHER_LISTING, listing_rc=0):
-    """Run the gather step's shipped body; return the CompletedProcess."""
+def _gather(tmp_path, listing=_GATHER_LISTING, listing_rc=0, known_at=1, verb="apply"):
+    """Run the gather step's shipped body; return the CompletedProcess. A `sleep` returns at once
+    and is logged among the endpoints."""
     write_python3_shim(tmp_path)
     write_stub(tmp_path, "gh", _GATHER_GH)
+    write_stub(tmp_path, "sleep", 'echo "sleep $*" >> endpoints.txt')
     out_file = tmp_path / "github_output"
     out_file.write_text("", encoding="utf-8")
     env = {
@@ -782,12 +786,13 @@ def _gather(tmp_path, listing=_GATHER_LISTING, listing_rc=0):
         "OWNER": "org",
         "USER": "alice",
         "PR_NUMBER": "42",
-        "SHIPMATE_VERB": "apply",
+        "SHIPMATE_VERB": verb,
         "SHIPMATE_APP_ID": "1",
         "APP_TOKEN": "app_token",
         "GH_TOKEN": "workflow_token",
         "FAKE_LISTING": listing,
         "FAKE_LISTING_RC": str(listing_rc),
+        "FAKE_KNOWN_AT": str(known_at),
     }
     return run_step(tmp_path, _gather_step()["run"], env)
 
@@ -798,6 +803,34 @@ def _run_gather(tmp_path):
     assert result.returncode == 0, result.stderr
     outputs = github_outputs(tmp_path / "github_output")
     return outputs, (tmp_path / "endpoints.txt").read_text().splitlines()
+
+
+_PULL_READ = "repos/org/repo/pulls/42"
+_UNKNOWN = "::warning::PR mergeable still unknown after retries; treating as not-ready\n"
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("verb", "known_at", "reads", "said"),
+    [
+        ("apply", 6, [_PULL_READ, *["sleep 3", _PULL_READ] * 4], _UNKNOWN),
+        ("apply", 5, [_PULL_READ, *["sleep 3", _PULL_READ] * 4], ""),
+        ("apply", 2, [_PULL_READ, "sleep 3", _PULL_READ], ""),
+        ("unlock", 6, [_PULL_READ], ""),
+    ],
+    ids=["never-known", "known-at-the-last-read", "early", "unlock"],
+)
+def test_the_gather_step_sleeps_only_between_its_reads_of_mergeable(
+    tmp_path, verb, known_at, reads, said
+):
+    """Mutations: sleep after every read (`never-known` ends in a fifth sleep); count on `$_`,
+    which Bash overwrites after every command (the same); `break` dropped (`early` reads five
+    times); poll for `unlock` too."""
+    result = _gather(tmp_path, known_at=known_at, verb=verb)
+    assert (result.returncode, result.stdout) == (0, said)
+    log = (tmp_path / "endpoints.txt").read_text(encoding="utf-8").splitlines()
+    assert log[: log.index("graphql")] == reads
+    assert not any(line.startswith("sleep") for line in log[log.index("graphql") :])
 
 
 @bash_only

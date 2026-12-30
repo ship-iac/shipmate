@@ -1,11 +1,12 @@
 """Suite-wide hooks: the `bash_only` marker, whose bash probe runs only when a marked test does,
 a `_shipmate._sleep` that fails any test reaching a retry without patching it, a fresh
-rate-limit wait budget and deferred-run cache per test, a per-test path for `apply-detect`'s
-report, a `sleeps` fixture recording the delays of a patched `_shipmate._sleep`, the `git_env` and
-`git_repo` fixtures, and the `stop_mark` and `whole_block` fixtures pinning the stop-commands
-token."""
+rate-limit wait budget and deferred-run cache per test, no read of this machine's own `gh`, a
+per-test path for `apply-detect`'s report, a `sleeps` fixture recording the delays of a patched
+`_shipmate._sleep`, the `git_env` and `git_repo` fixtures, and the `stop_mark` and
+`whole_block` fixtures pinning the stop-commands token."""
 
 import subprocess
+import threading
 
 import _shipmate
 import pytest
@@ -31,6 +32,16 @@ def _no_unpatched_retry_sleep(monkeypatch):
     monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", 0)
     # `apply-gate` binds the dict at import, so it is emptied, not replaced.
     _shipmate.deferred_runs.clear()
+
+
+@pytest.fixture(autouse=True)
+def _gh_already_loading(monkeypatch):
+    """A fake `subprocess.run` does not stop `_shipmate.run`'s first `gh` call from reading the
+    `gh` on PATH, so each test starts after that call; `gh_load` in `test_shipmate.py` starts
+    before it. Child processes do not see it."""
+    taken = threading.Lock()
+    taken.acquire()
+    monkeypatch.setattr(_shipmate, "_gh_load", taken)
 
 
 @pytest.fixture

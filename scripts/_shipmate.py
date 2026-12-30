@@ -17,8 +17,10 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 from importlib.machinery import SourceFileLoader
@@ -277,6 +279,21 @@ def _unquoted_paths(env):
     }
 
 
+#: Taken by the first `gh` call of the process and never released.
+_gh_load = threading.Lock()
+
+
+def _read_gh(path):
+    """Read the `gh` program found on `path` from start to end and keep nothing. The `gh` process
+    started beside it then finds the file in the page cache instead of reading it piece by piece
+    from a cold disk. A missing or unreadable program is left for that process to report."""
+    gh = shutil.which("gh", path=path)
+    if gh:
+        with contextlib.suppress(OSError), open(gh, "rb", buffering=0) as f:
+            while f.read(1024 * 1024):
+                pass
+
+
 def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
     r"""Run a `gh`, `git` or `terramate` invocation, returning decoded stdout; raise on a
     nonzero exit.
@@ -286,7 +303,8 @@ def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
 
     A `gh` call is killed at `gh_timeout(args, timeout)` seconds and raises `GhTimeout`; with
     no time left before the ambient deadline it is not started and raises a plain `SystemExit`.
-    git and terramate get no timeout.
+    git and terramate get no timeout. The first `gh` call of a process also starts a thread that
+    reads the program from disk (`_read_gh`); neither the call nor the script's end waits for it.
 
     `stdin` is sent as UTF-8 bytes rather than through `text=True`, which wraps
     the child's stdin in a `TextIOWrapper` and rewrites every \n to
@@ -310,6 +328,11 @@ def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
     command = scrub(" ".join(args), secrets)
     if limit is not None and limit <= 0:
         raise SystemExit(f"not sent: no time left before the deadline: {command}")
+    if args[0] == "gh" and _gh_load.acquire(blocking=False):
+        path = os.pathsep.join(os.get_exec_path(env))
+        # A thread that cannot start leaves the call as it was.
+        with contextlib.suppress(RuntimeError):
+            threading.Thread(target=_read_gh, args=(path,), daemon=True).start()
     try:
         # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
         # it is shell-parsed. Values bound into a path are validated where they enter the script.
