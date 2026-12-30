@@ -58,6 +58,9 @@ BEHIND_UNREAD = (
 CELLS_UNREAD = (
     "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging"
 )
+CELL_MISSING = (
+    "re-plan this pull request (comment shipmate plan or push): a planned cell has no plan summary"
+)
 OLDER_UNREAD = "could not read this head's apply checks; push a commit to re-plan"
 _BEHIND_KEYS = {"base", "tip", "since", "commits", "cells"}
 _ROW_KEYS = {"stack", "environment", "cause", "shas", "more"}
@@ -153,8 +156,8 @@ def _missing_description(missing):
     """The description naming the first of `missing` (`{stack, environment}` pairs in the comment's
     order) by its plan check as having no plan summary, or None when there is none or the text
     passes the 140 characters the statuses API accepts: a cut would name a check that does not
-    exist. A cell is missing when its plan matrix job did not succeed, the summary download
-    failed or another cell's summary came in its place, so the text names none of these."""
+    exist. A cell is missing when its plan matrix job did not succeed or the summary download
+    failed, so the text names neither."""
     if not missing:
         return None
     check = ag.plan_check_name(missing[0]["stack"], missing[0]["environment"])
@@ -192,21 +195,20 @@ def _evidence_gap(*, cell_count, planned, missing):
     `cell_count` at 0 against a non-zero `planned`, which holds — and a parse
     that produced more cells than were planned describes a run nobody can
     account for, which holds for the same reason. With the right count, a planned cell in
-    `missing` holds: another cell's summary was counted twice. It is named when it can be
-    (`_missing_description`), and holds just as well when it cannot.
+    `missing` holds with `CELL_MISSING`: another cell's summary was counted twice. That text names
+    no cell and no plan to fix, since the plan may be fine; the held comment lists the cells.
 
     The recovery is a fresh plan run: comment `shipmate plan` or push. Re-running this
     run's plan jobs 409s, since `plan-cell`'s uploads are not `overwrite:`. The
     description is truncated to 140 characters by `main()`, so it leads with the
     recovery.
     """
-    if cell_count == planned and not missing:
-        return None
-    named = _missing_description(missing) if cell_count == planned else None
-    return named or (
-        "re-plan this pull request (comment shipmate plan or push): "
-        f"{planned} cell(s) planned but {cell_count} cell summary/summaries read"
-    )
+    if cell_count != planned:
+        return (
+            "re-plan this pull request (comment shipmate plan or push): "
+            f"{planned} cell(s) planned but {cell_count} cell summary/summaries read"
+        )
+    return CELL_MISSING if missing else None
 
 
 def evidence_gap(*, detect_result, plan_result, planned_cells, cell_count, behind, missing=()):

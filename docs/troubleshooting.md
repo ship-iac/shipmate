@@ -2615,8 +2615,8 @@ gate").
 description telling you what to do, or `pending` reading `Plan run <id> holds
 this while it publishes; ...`, is not "no changes"; it is a hold.
 `gate-state` compares the cells `detect` planned against the cell summaries the
-trusted summary job actually read, and the job writes a hold when they disagree in
-either direction, when the plan job failed or was skipped with cells planned,
+trusted summary job actually read, and the job writes a hold when there are more or
+fewer summaries than planned cells, when a planned cell has none, when the plan job failed or was skipped with cells planned,
 when `detect` did not succeed, or when the planned count was not reported at
 all. A run whose cell count is zero for any of those reasons must not claim
 nothing changed: nothing applies after a merge, so a green gate over cells

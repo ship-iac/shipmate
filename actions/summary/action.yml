@@ -54,8 +54,7 @@ inputs:
       when build-matrix refused, and set although a later detect step failed. After a detect that
       succeeded, a cell it names that left no cell summary holds the gate and publishes no apply
       check, even when `planned-cells` summaries were read. The held comment lists those cells;
-      under a failed plan job, or when the count is right, the gate description names the first
-      of them. A value that is not such a list leaves `planned-cells` to decide.
+      under a failed plan job the gate description names the first of them. A value that is not such a list leaves `planned-cells` to decide.
     required: false
     default: ""
   on-demand:

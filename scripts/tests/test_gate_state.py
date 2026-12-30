@@ -362,33 +362,18 @@ _A, _B, _C = ({"stack": f"stacks/{s}", "environment": "dev"} for s in ("a", "b",
 #: The one-cell text around a stack path; 140 characters at `_FITS`.
 _ONE = "shipmate / plan / dev / {} has no plan summary; fix its plan or re-plan"
 _FITS = "s" * (140 - len(_ONE.format("")))
+#: The text of a right count over a cell with no summary, whatever the cell's name.
+_CELL_MISSING = (
+    "re-plan this pull request (comment shipmate plan or push): a planned cell has no plan summary"
+)
 
 
 @pytest.mark.parametrize(
     ("plan_result", "planned_cells", "cell_count", "missing", "description"),
     [
         ("success", "2", 2, (), None),
-        ("success", "2", 2, [_A], _ONE.format("stacks/a")),
-        (
-            "success",
-            "3",
-            3,
-            [_A, _B],
-            (
-                "shipmate / plan / dev / stacks/a and 1 more have no plan summary; fix their "
-                "plans or re-plan"
-            ),
-        ),
-        (
-            "success",
-            "2",
-            2,
-            [{"stack": _FITS + "s", "environment": "dev"}],
-            (
-                "re-plan this pull request (comment shipmate plan or push): "
-                "2 cell(s) planned but 2 cell summary/summaries read"
-            ),
-        ),
+        ("success", "2", 2, [_A], _CELL_MISSING),
+        ("success", "2", 2, [{"stack": _FITS + "s", "environment": "dev"}], _CELL_MISSING),
         (
             "success",
             "2",
@@ -456,17 +441,17 @@ _FITS = "s" * (140 - len(_ONE.format("")))
 def test_evidence_gap_is_the_one_evidence_rule(
     plan_result, planned_cells, cell_count, missing, description
 ):
-    """`missing` changes a failed plan job's text, and holds a run whose count is right: one
-    name, or the first and a count, when the text fits the statuses API whole, else the text
-    without names.
+    """`missing` changes a failed plan job's text: one name, or the first and a count, when the
+    text fits the statuses API whole, else the no-names text. It also holds a run whose count is
+    right, with one text that names no cell.
     Mutations: drop the not-an-integer branch in `evidence_gap` -- the `""` and `"x"` rows
     (they still hold, as "None cell(s) planned"); `!=` -> `<` in `_evidence_gap` -- the
     `("success", "1", 2)` row; drop the name from the one-cell f-string -- the one-cell and
     140-character rows; name `missing[-1]` -- the three-name row; pass names for `cancelled` too
-    -- the named `cancelled` row; compare the counts alone in `_evidence_gap` -- the three named
-    `success` rows with the right count; return `_missing_description` alone for a right count --
-    the `success` row whose name does not fit (no gap); name the cell over a wrong count -- the
-    named `("success", "2", 1)` row; drop the 140-character bound -- the 141-character rows."""
+    -- the named `cancelled` row; compare the counts alone in `_evidence_gap` -- the two named
+    `success` rows with the right count; return `_missing_description` for a right count -- the
+    same two; check `missing` before the count -- the named `("success", "2", 1)` row; drop the
+    140-character bound -- the 141-character `failure` row."""
     assert (
         gate_state.evidence_gap(
             detect_result="success",

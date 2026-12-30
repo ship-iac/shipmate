@@ -700,8 +700,22 @@ def test_a_planned_cell_with_no_summary_publishes_nothing_whatever_the_count(
     assert capsys.readouterr() == (
         "",
         (
-            "::warning::this run publishes no apply check: shipmate / plan / dev / stacks/c9 has "
-            "no plan summary; fix its plan or re-plan\n"
+            "::warning::this run publishes no apply check: re-plan this pull request (comment "
+            "shipmate plan or push): a planned cell has no plan summary\n"
+        ),
+    )
+
+
+def test_a_stack_path_is_escaped_in_the_warning(tmp_path, monkeypatch, capsys):
+    """The runner decodes `%0A` in a command, so an author's stack path must not carry it raw.
+    Mutation: print `gap` without `command_data` -> `%0A` in place of `%250A`."""
+    monkeypatch.setenv("SHIPMATE_PLANNED_CELLS_NAMES", _names("c0", "c1", "50%0A"))
+    _main(tmp_path, monkeypatch, plan_result="failure", planned="3")
+    assert capsys.readouterr() == (
+        "",
+        (
+            "::warning::this run publishes no apply check: shipmate / plan / dev / stacks/50%250A "
+            "has no plan summary; fix its plan or re-plan\n"
         ),
     )
 

@@ -69,6 +69,7 @@ from _shipmate import (
     _load,
     cell_names,
     cell_summaries,
+    command_data,
     current_run_url,
     env_pr_number,
     event_action,
@@ -261,7 +262,8 @@ def main():
     )
     if gap:
         if todo or rows:
-            print(f"::warning::this run publishes no apply check: {gap}", file=sys.stderr)
+            warning = f"this run publishes no apply check: {gap}"
+            print(f"::warning::{command_data(warning)}", file=sys.stderr)
         if detect != "success" and rows:
             raise SystemExit(WITHHELD)
         return

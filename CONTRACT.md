@@ -5185,7 +5185,7 @@ held: it stays held until a new plan run rewrites it.
 
 A run with incomplete evidence publishes no apply check at all, changed or not:
 a `detect` or plan job that did not succeed (a plan job `skipped` while cells
-were planned included); cell summaries that do not match the planned count; or
+were planned included); cell summaries that are not one for each planned cell; or
 cell summaries the run did not count, which holds the gate with `the cell
 summaries were not counted, so this run's evidence is unknown; re-plan before
 merging`. The gate holds every such run except one whose plan job was

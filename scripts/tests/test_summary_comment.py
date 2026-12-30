@@ -1798,7 +1798,8 @@ _PLANNED = [
 ]
 _BAD_NAMES = (
     "::warning::planned-cell-names is not a JSON list of {stack, environment} strings; the gate "
-    "description and the plan comment name no cell\n"
+    "description and the plan comment name no cell, and only the number of cell summaries is "
+    "checked\n"
 )
 
 

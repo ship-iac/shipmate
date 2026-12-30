@@ -1304,36 +1304,33 @@ def _queued(slug):
 
 
 _B_MISSING = "shipmate / plan / dev / stacks/b has no plan summary; fix its plan or re-plan"
-#: A slug whose cell's text is one character over the statuses API's 140.
-_LONG = "s" * 65
-_TWO_READ = (
-    "re-plan this pull request (comment shipmate plan or push): 2 cell(s) planned but 2 cell "
-    "summary/summaries read"
+_CELL_MISSING = (
+    "re-plan this pull request (comment shipmate plan or push): a planned cell has no plan summary"
 )
+#: A slug whose cell's text under a failed plan job is one character over the statuses API's 140.
+_LONG = "s" * 65
 
 
 @bash_only
-@pytest.mark.parametrize(
-    ("absent", "description"), [("b", _B_MISSING), (_LONG, _TWO_READ)], ids=["named", "too-long"]
-)
-def test_one_cells_summary_twice_does_not_stand_for_another_cells(tmp_path, absent, description):
+@pytest.mark.parametrize("absent", ["b", _LONG], ids=["short", "long"])
+def test_one_cells_summary_twice_does_not_stand_for_another_cells(tmp_path, absent):
     """Two cells planned and two summaries read, both of `stacks/a`: the gate is `failure`, the
     held comment names the cell with none and no apply check is published.
 
     Mutations: drop `missing` from `pending-checks`' `evidence_gap` call, or
     `SHIPMATE_PLANNED_CELLS_NAMES` from the hold step -- both checks are published, red; drop
     `missing` from `gate-state.decide`'s call -- the gate is pending over comment.md, red; return
-    `_missing_description` alone for a right count -- `too-long` red."""
+    `_missing_description` for a right count -- both red, `long` with no hold."""
     assert _run_action(tmp_path, ["a", "a"], ["a", absent]) == [
         _HOLDS,
         "held.md",
-        ("failure", description),
+        ("failure", _CELL_MISSING),
     ]
     assert (tmp_path / "held.md").read_text(encoding="utf-8") == (
         "<!-- shipmate:summary -->\n### shipmate plan\n\n"
         f"🔴 the gate is held at [aaaaaaa](https://github.com/acme/demo/commit/{HEAD_SHA}) in "
         f"[run #9]({RUN_PAGE})\n\n"
-        f"```\n{description}\n```\n\n"
+        f"```\n{_CELL_MISSING}\n```\n\n"
         f'🔴 stacks/{absent} (dev): no plan summary read <a href="{RUN_PAGE}">plan</a>\n\n'
         "Comment `shipmate help` for the available commands."
     )
