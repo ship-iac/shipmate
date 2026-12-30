@@ -198,6 +198,14 @@ _MINT_INPUTS = {
         actions="read", checks="read", contents="read", statuses="read", pull_requests="write"
     ),
     ("actions/auto-dispatch/action.yml", "autotoken"): _composite(actions="write"),
+    ("actions/await-cells/action.yml", "token"): _composite(
+        checks="read",
+        statuses="read",
+        pull_requests="read",
+        contents="read",
+        actions="read",
+        environments="read",
+    ),
     ("actions/base-push-plan/action.yml", "token"): _composite(
         actions="write", pull_requests="read", checks="read"
     ),

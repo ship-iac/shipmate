@@ -29,6 +29,9 @@ from the environment:
   `auto` run's own provenance check reads `apply-gate.auto_source` instead, whose plan is the
   run a ready-for-review run deferred to, where `newest_autoplan` names that ready-for-review
   run while it waits or runs.
+- `SHIPMATE_AUTO_SETTLED` is `true`: no other job of this run can have started the auto apply.
+  Judged last, so only a run every other condition admits prints one `::error::` line and exits
+  `MAYBE`; the summary replies that one may have started.
 
 The auto environments come from `SHIPMATE_AUTO_ENVS_TABLE`, build-matrix's `auto_envs` output
 (a JSON list of names); a missing or malformed value exits 1 with `::error::`.
@@ -89,6 +92,10 @@ gs = _load("gate-status")
 #: The exit code of a failed or malformed autoplan listing, or of an unreadable clicker
 #: permission, read once a change calls for an auto apply: the decision steps reply on it.
 UNREAD = 3
+
+#: The exit code of a plan that calls for an auto apply which another job of this run may have
+#: started.
+MAYBE = 4
 
 #: The exit code of check 5 or 6 refusing once a change calls for an auto apply: stdout is the
 #: reply's sentence, its remedy included.
@@ -187,6 +194,16 @@ def newer_autoplan(repo, head, run_id):
         )
         return None
     return newest["id"] if newest["id"] > int(run_id) else None
+
+
+def _require_settled():
+    """Exit `MAYBE` with one `::error::` line unless `SHIPMATE_AUTO_SETTLED` is `true`."""
+    if os.environ.get("SHIPMATE_AUTO_SETTLED") != "true":
+        print_annotated(
+            "::error::the job that publishes this plan early ended before it could tell whether it "
+            "started an auto apply; this job starts none"
+        )
+        raise SystemExit(MAYBE)
 
 
 def queued_envs(check_run_lines, app_id, plan_run):
@@ -371,6 +388,7 @@ def main():
             file=sys.stderr,
         )
         return
+    _require_settled()
     print(" ".join(envs))
 
 

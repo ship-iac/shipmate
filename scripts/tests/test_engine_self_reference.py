@@ -22,7 +22,7 @@ LOCAL_PREFIX = "$/actions/"
 REMOTE_PREFIX = "ship-iac/shipmate/"
 #: Composite actions today. Hand-written: the two tests globbing `actions/*/action.yml` assert
 #: nothing at all if that glob matches nothing.
-ACTION_COUNT = 46
+ACTION_COUNT = 48
 SHA_PIN = re.compile(r"ship-iac/shipmate/[^@\s'\"]+@[0-9a-f]{40}")
 
 
@@ -122,7 +122,11 @@ DOCTOR_STEPS = {
     "comment-ops.yml:ops:" + local_action("comment-ops"): ENGINE_ENV,
     "plan.yml:summary:" + local_action("summary"): ENGINE_ENV,
 }
-DOCTOR_ACTIONS = {local_action("comment-ops"), local_action("summary")}
+DOCTOR_ACTIONS = {
+    local_action("comment-ops"),
+    local_action("summary"),
+    local_action("await-cells"),
+}
 
 
 def test_the_doctor_steps_pass_the_engine_repository():

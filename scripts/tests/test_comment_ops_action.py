@@ -280,7 +280,7 @@ def test_summary_calls_plan_doctor_exactly():
     the `if:`."""
     assert step_by("summary", id="doctor") == {
         "uses": "$/actions/plan-doctor",
-        "if": "${{ steps.hold.outputs.superseded != 'true' }}",
+        "if": "${{ steps.hold.outputs.superseded != 'true' && inputs.doctor-warned == '' }}",
         "id": "doctor",
         "with": {
             "token": "${{ steps.token.outputs.token }}",

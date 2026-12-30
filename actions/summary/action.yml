@@ -1,5 +1,5 @@
 name: shipmate summary
-description: Read this run's plan cell summaries, which the calling job downloads into cells/ (and its failed cells' errors into cell-errors/), mint a shipmate App installation token and, as the App, hold the gate `pending` while it publishes, mirror an on-demand plan's own per-cell checks onto the pull request head, post the plan comment as a new comment and minimize this App's earlier ones as outdated (the plan, or why the gate is held; an on-demand plan posts it even when no cell changed), create the pending apply checks, and write the shipmate / gate commit status through scripts/gate-status, greening it when this run published no queued apply check and every apply check is already done. A run that sees its pull request moved past its head before the publish hold writes none of these on it; one that sees the move at the plan comment step leaves any `pending` publish hold it already wrote (whose text says to re-plan) and any mirrored checks, and writes no comment, apply check or final gate. Either run, when the pull request is open, the live head is not a draft, and no run of that head planned it or is about to, dispatches the plan verb to shipmate.yml for that head, warning with the remedy when that fails or may have started a run; the dispatched plan is on demand, so no auto apply follows it. After the gate is written, an autoplan's first attempt, started by a push onto a pull request that was not a draft, or by marking it ready (event action opened, synchronize or ready_for_review), whose gate is pending over a changed cell of an apply_mode auto environment (none on a drift pull request, which never applies on its own), and that is the head's newest autoplan run, dispatches the auto verb to shipmate.yml through actions/auto-dispatch, replying on the pull request when that dispatch fails or may have started a run. Both dispatches go through scripts/dispatch-body, which retries a transient failure unless a listed shipmate.yml run may be this dispatch's or none can be ruled out (for the plan, an App-dispatched run with this pull request's comment-less plan title created at or after t0, five seconds before the first attempt; for the auto verb, any workflow_dispatch run created at or after t0); a dispatch that timed out is never sent again. After the gate is written, a successful on-demand plan re-runs, through scripts/rerun-autoplan, the failed plan cells of the head's newest autoplan run when that run is done and every condition the script lists holds, logging a notice naming the first that does not, and warning when the decision, the token mint or the re-run request fails.
+description: Read this run's plan cell summaries, which the calling job downloads into cells/ (and its failed cells' errors into cell-errors/), mint a shipmate App installation token and, as the App, hold the gate `pending` while it publishes, mirror an on-demand plan's own per-cell checks onto the pull request head, post the plan comment as a new comment and minimize this App's earlier ones as outdated (the plan, or why the gate is held; an on-demand plan posts it even when no cell changed), create the pending apply checks, and write the shipmate / gate commit status through scripts/gate-status, greening it when this run published no queued apply check and every apply check is already done. A run that sees its pull request moved past its head before the publish hold writes none of these on it; one that sees the move at the plan comment step leaves any `pending` publish hold it already wrote (whose text says to re-plan) and any mirrored checks, and writes no comment, apply check or final gate. Either run, when the pull request is open, the live head is not a draft, and no run of that head planned it or is about to, dispatches the plan verb to shipmate.yml for that head, warning with the remedy when that fails or may have started a run; the dispatched plan is on demand, so no auto apply follows it. After the gate is written, an autoplan's first attempt, started by a push onto a pull request that was not a draft, or by marking it ready (event action opened, synchronize or ready_for_review), whose gate is pending over a changed cell of an apply_mode auto environment (none on a drift pull request, which never applies on its own), and that is the head's newest autoplan run, dispatches the auto verb to shipmate.yml through actions/auto-dispatch, replying on the pull request when that dispatch fails or may have started a run. Both dispatches go through scripts/dispatch-body, which retries a transient failure unless a listed shipmate.yml run may be this dispatch's or none can be ruled out (for the plan, an App-dispatched run with this pull request's comment-less plan title created at or after t0, five seconds before the first attempt; for the auto verb, any workflow_dispatch run created at or after t0); a dispatch that timed out is never sent again. After the gate is written, a successful on-demand plan re-runs, through scripts/rerun-autoplan, the failed plan cells of the head's newest autoplan run when that run is done and every condition the script lists holds, logging a notice naming the first that does not, and warning when the decision, the token mint or the re-run request fails. A run started `early`, beside the plan cells, writes only the publish hold until every planned cell's job ended with success; when one cannot, or the comment mode is neither `post` nor `nothing-changed`, it fails there and sets `stopped`.
 inputs:
   pr-number:
     description: Pull request number.
@@ -169,6 +169,32 @@ inputs:
       With detect not succeeded, no behind cell gets a check, and the gate still holds.
     required: false
     default: ""
+  early:
+    description: >-
+      `true` when the calling job runs beside the plan cells, their summaries in cells/. The run
+      then waits for the cells' jobs to end before it writes the comment, the apply checks or the
+      final gate, publishes only a complete plan, and leaves the `pending` publish hold where a
+      failed read would otherwise hold the gate `failure`. Anything else waits for nothing.
+    required: false
+    default: ""
+  doctor-warned:
+    description: >-
+      The `warned` output of the `actions/await-cells` that ran in this job, `true` or `false`.
+      Not empty skips doctor here and takes this value and `doctor-warnings` instead.
+    required: false
+    default: ""
+  doctor-warnings:
+    description: >-
+      The `warnings` output of the same `actions/await-cells`, a count.
+    required: false
+    default: ""
+  auto-settled:
+    description: >-
+      `true` when no other job of this run can have started its auto apply. Anything else, empty
+      included, starts none and, when this run would have, replies on the pull request that one may
+      have started.
+    required: false
+    default: ""
 outputs:
   upsert:
     description: >-
@@ -204,6 +230,12 @@ outputs:
   run-superseded:
     description: "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
     value: ${{ steps.runcheck.outputs.superseded }}
+  stopped:
+    description: >-
+      `true` when a run started `early` failed before `Write the plan comment`, so it wrote at most
+      the publish hold and started no auto apply. Empty otherwise, also when it failed at that step
+      or later.
+    value: ${{ steps.stopped.outputs.stopped }}
 runs:
   using: composite
   steps:
@@ -244,10 +276,19 @@ runs:
         SHIPMATE_BEHIND: ${{ inputs.behind }}
         SHIPMATE_BASE_REF: ${{ inputs.base-ref }}
         SHIPMATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
+        SHIPMATE_EARLY: ${{ inputs.early }}
       run: |
         set -euo pipefail
         gate_status="$GITHUB_ACTION_PATH/../../scripts/gate-status"
-        hold() { python3 "$gate_status" hold "$SHIPMATE_HEAD_SHA" "$1"; }
+        # Started early the cells still run, so this replaces an older green gate with the pending
+        # publish hold, not with a `failure`.
+        hold() {
+          if [ "$SHIPMATE_EARLY" = true ]; then
+            python3 "$gate_status" publishing "$SHIPMATE_HEAD_SHA"
+          else
+            python3 "$gate_status" hold "$SHIPMATE_HEAD_SHA" "$1"
+          fi
+        }
         # A composite step's `exit 0` does not end the composite, so every write step skips on
         # `superseded`; the live-head steps run on `moved` and must not read `superseded`.
         superseded() {
@@ -339,7 +380,7 @@ runs:
         done < mirror.jsonl
 
     - uses: $/actions/plan-doctor
-      if: ${{ steps.hold.outputs.superseded != 'true' }}
+      if: ${{ steps.hold.outputs.superseded != 'true' && inputs.doctor-warned == '' }}
       id: doctor
       with:
         token: ${{ steps.token.outputs.token }}
@@ -391,7 +432,7 @@ runs:
         # failure still carries a full list.
         SHIPMATE_PLANNED_CELLS_NAMES: ${{ inputs.planned-cell-names }}
         SHIPMATE_DETECT_RESULT: ${{ inputs.detect-result }}
-        SHIPMATE_DOCTOR_WARNINGS: ${{ steps.doctor.outputs.warnings }}
+        SHIPMATE_DOCTOR_WARNINGS: ${{ inputs.doctor-warnings || steps.doctor.outputs.warnings }}
         SHIPMATE_LOCKS: ${{ steps.marks.outputs.locks }}
         SHIPMATE_STACKED: ${{ steps.marks.outputs.stacked }}
         SHIPMATE_STACKED_UNKNOWN: ${{ steps.marks.outputs.stacked_unknown }}
@@ -434,6 +475,31 @@ runs:
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
       run: python3 "$GITHUB_ACTION_PATH/../../scripts/gate-state"
 
+    - name: Wait for the cell jobs to end
+      # Before the first write but the publish hold: a cell can still fail after its upload. Any
+      # stop fails the step, so nothing after it runs.
+      if: ${{ steps.hold.outputs.superseded != 'true' && inputs.early == 'true' }}
+      id: ended
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        SHIPMATE_CELLS: ${{ inputs.planned-cell-names }}
+        MODE: ${{ steps.gate.outputs.comment_mode }}
+      run: |
+        set -euo pipefail
+        if [ "$MODE" != post ] && [ "$MODE" != nothing-changed ]; then
+          echo "::notice::this run publishes only a complete plan (comment mode '$MODE')"
+          exit 1
+        fi
+        python3 "$GITHUB_ACTION_PATH/../../scripts/wait-cells" ended
+
+    - name: Say that the run stopped before it published
+      # Directly after the wait and under `always()`: a failed mint, hold or build skips the wait.
+      if: ${{ always() && inputs.early == 'true' && steps.hold.outputs.superseded != 'true' && steps.ended.outcome != 'success' }}
+      id: stopped
+      shell: bash
+      run: echo "stopped=true" >> "$GITHUB_OUTPUT"
+
     - name: Write the plan comment
       if: ${{ steps.hold.outputs.superseded != 'true' }}
       id: upsert
@@ -445,7 +511,7 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
         MODE: ${{ steps.gate.outputs.comment_mode }}
-        DOCTOR_WARNED: ${{ steps.doctor.outputs.warned }}
+        DOCTOR_WARNED: ${{ inputs.doctor-warned || steps.doctor.outputs.warned }}
         UNMANAGED: ${{ steps.build.outputs.unmanaged }}
         LOST: ${{ steps.build.outputs.lost }}
         HELD: ${{ steps.hold.outputs.held }}
@@ -777,6 +843,7 @@ runs:
         SHIPMATE_IS_DRAFT: ${{ inputs.is-draft }}
         SHIPMATE_GATE_STATE: ${{ steps.gate.outputs.state }}
         SHIPMATE_COMMENT_MODE: ${{ steps.gate.outputs.comment_mode }}
+        SHIPMATE_AUTO_SETTLED: ${{ inputs.auto-settled }}
         # reply-comment's input.
         PR_NUMBER: ${{ inputs.pr-number }}
       run: |
@@ -787,11 +854,17 @@ runs:
         if [ "$rc" -ne 0 ]; then
           sed 's/^::error::/::warning::/' decide.err >&2
           echo "::warning::could not decide whether to dispatch an auto apply; no auto apply started"
-          # Exit 3 (UNREAD in scripts/auto-dispatch): a change called for an auto apply, so the
-          # pull request gets the same reply as a failed dispatch.
+          # Exits 3 and 4 (UNREAD and MAYBE in scripts/auto-dispatch): a change called for an auto
+          # apply, so the pull request gets the same reply as a failed dispatch.
+          why=""
           if [ "$rc" -eq 3 ]; then
+            why="the autoplan runs of this head could not be read; comment \`shipmate apply\`"
+          elif [ "$rc" -eq 4 ]; then
+            why="the job that publishes this plan early ended before it could tell whether it started one; look in the Actions tab, then comment \`shipmate apply\`"
+          fi
+          if [ -n "$why" ]; then
             SHIPMATE_REPLY_VERB=apply SHIPMATE_REPLY_LABEL="plan run" SHIPMATE_REPLY_OUTCOME=failed \
-              SHIPMATE_REPLY_TEXT="auto apply not started: the autoplan runs of this head could not be read; comment \`shipmate apply\`" \
+              SHIPMATE_REPLY_TEXT="auto apply not started: $why" \
               python3 "$GITHUB_ACTION_PATH/../../scripts/reply-comment" || echo "::warning::could not post the auto apply reply"
           fi
           exit 0

@@ -108,6 +108,8 @@ EXPECTED_SUMMARY_WITH = {
     "targeted-envs": "${{ needs.detect.outputs.targeted_envs }}",
     "behind": "${{ needs.detect.outputs.behind }}",
 }
+#: The action's inputs that `plan.yml` does not pass, each optional and empty by default.
+EXPECTED_UNPASSED_INPUTS = {"early", "doctor-warned", "doctor-warnings", "auto-settled"}
 #: `detect`'s whole outputs map: `unmanaged`, `refusal` and `cells` are what the `with:` above
 #: passes on; `tools` is the version pair the plan cells install.
 EXPECTED_DETECT_OUTPUTS = {
@@ -275,7 +277,13 @@ def test_the_workflow_passes_exactly_these_values_to_the_summary_action():
     call = [s for s in job["steps"] if "actions/summary" in str(s.get("uses", ""))]
     assert len(call) == 1
     assert call[0]["with"] == EXPECTED_SUMMARY_WITH
-    assert set(action_yaml("summary")["inputs"]) == set(EXPECTED_SUMMARY_WITH)
+    declared = action_yaml("summary")["inputs"]
+    assert set(declared) == set(EXPECTED_SUMMARY_WITH) | EXPECTED_UNPASSED_INPUTS
+    for name in EXPECTED_UNPASSED_INPUTS:
+        assert {k: v for k, v in declared[name].items() if k != "description"} == {
+            "required": False,
+            "default": "",
+        }
     assert workflow_yaml(WF)["jobs"]["detect"]["outputs"] == EXPECTED_DETECT_OUTPUTS
 
 
@@ -390,6 +398,14 @@ EXPECTED_ACTION_OUTPUTS = {
             "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
         ),
         "value": "${{ steps.runcheck.outputs.superseded }}",
+    },
+    "stopped": {
+        "description": (
+            "`true` when a run started `early` failed before `Write the plan comment`, so it wrote "
+            "at most the publish hold and started no auto apply. Empty otherwise, also when it "
+            "failed at that step or later."
+        ),
+        "value": "${{ steps.stopped.outputs.stopped }}",
     },
 }
 

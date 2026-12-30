@@ -518,7 +518,7 @@ def _run_upsert(tmp_path, mode, base_ref="main", held="true"):
         "${{ inputs.head-sha }}": HEAD_SHA,
         "${{ inputs.base-ref }}": base_ref,
         "${{ steps.gate.outputs.comment_mode }}": mode,
-        "${{ steps.doctor.outputs.warned }}": "false",
+        "${{ inputs.doctor-warned || steps.doctor.outputs.warned }}": "false",
         "${{ steps.build.outputs.unmanaged }}": "false",
         "${{ steps.build.outputs.lost }}": "false",
         "${{ steps.hold.outputs.held }}": held,

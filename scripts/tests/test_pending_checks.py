@@ -293,7 +293,8 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
     `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_PLANNED_CELLS_NAMES` -- red; rebind or drop `GH_TOKEN`
     -- red; drop `SHIPMATE_APP_SLUG` or read it from `steps.plantoken` -- red; drop
     `SHIPMATE_BEHIND` -- red; drop `SHIPMATE_DETECT_RESULT` or bind it to `inputs.plan-result` --
-    red; drop `SHIPMATE_BASE_REF` or bind it to `inputs.head-ref` -- red."""
+    red; drop `SHIPMATE_BASE_REF` or bind it to `inputs.head-ref` -- red; drop `SHIPMATE_EARLY` --
+    red."""
     (step,) = [
         s
         for s in action_yaml("summary")["runs"]["steps"]
@@ -311,6 +312,7 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
         "SHIPMATE_BEHIND": "${{ inputs.behind }}",
         "SHIPMATE_BASE_REF": "${{ inputs.base-ref }}",
         "SHIPMATE_APP_SLUG": "${{ steps.token.outputs.app-slug }}",
+        "SHIPMATE_EARLY": "${{ inputs.early }}",
     }
 
 

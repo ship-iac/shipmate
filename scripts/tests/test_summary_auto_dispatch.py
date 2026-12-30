@@ -215,6 +215,7 @@ def test_the_summary_decides_and_calls_the_dispatch_composite_exactly():
         "SHIPMATE_IS_DRAFT": "${{ inputs.is-draft }}",
         "SHIPMATE_GATE_STATE": "${{ steps.gate.outputs.state }}",
         "SHIPMATE_COMMENT_MODE": "${{ steps.gate.outputs.comment_mode }}",
+        "SHIPMATE_AUTO_SETTLED": "${{ inputs.auto-settled }}",
         "PR_NUMBER": "${{ inputs.pr-number }}",
     }
     assert step_by("summary", name=DISPATCH) == {
@@ -400,11 +401,13 @@ def test_the_deferred_decision_is_wired_exactly():
 
 
 @pytest.mark.parametrize(
-    ("action", "codes"), [("summary", [ad.UNREAD]), (AD, [ad.REFUSED, ad.UNREAD])]
+    ("action", "codes"),
+    [("summary", [ad.UNREAD, ad.MAYBE]), (AD, [ad.REFUSED, ad.UNREAD])],
 )
 def test_the_decision_replies_on_auto_dispatchs_exit_codes(action, codes):
     """The step keys its replies on bare exit-code literals, which must be `auto-dispatch`'s
-    constants, in this order. Mutations: renumber `UNREAD` to 4; renumber `REFUSED` to 6."""
+    constants, in this order. Mutations: renumber `UNREAD` to 6; renumber `REFUSED` to 6;
+    renumber `MAYBE` to 6."""
     run = step_by(action, name=DECIDE)["run"]
     assert re.findall(r'"\$rc" -eq ([0-9]+)', run) == [str(c) for c in codes]
 
@@ -444,6 +447,9 @@ def _run(
     runs_rc=0,
     runs_err="",
     action="summary",
+    settled="true",
+    attempt="1",
+    is_draft="false",
 ):
     """Run `step`'s `run:` with the gh stub; return (process, gh calls, step outputs). `event`
     is the payload text at `GITHUB_EVENT_PATH`, a `synchronize` one by default; `auto` is
@@ -452,7 +458,7 @@ def _run(
     `dispatch-body` in place of running it. `runs` is the head's autoplan listing as `gh --jq`
     prints it, this run (999) alone by default; `runs_rc` is that listing's exit code and
     `runs_err` its stderr. Every run's jobs read answers `plan_jobs`. `action` names the
-    composite holding `step`."""
+    composite holding `step`; `settled` is the `auto-settled` input."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     write_python3_shim(bin_dir)
@@ -489,13 +495,14 @@ def _run(
         "GITHUB_RUN_ID": "999",
         "GITHUB_EVENT_NAME": "pull_request_target",
         "GITHUB_EVENT_PATH": str(payload),
-        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_RUN_ATTEMPT": attempt,
         "GH_TOKEN": token,
         "REPLY_TOKEN": "main-token",
         "SHIPMATE_AUTO_ENVS_TABLE": auto,
-        "SHIPMATE_IS_DRAFT": "false",
+        "SHIPMATE_IS_DRAFT": is_draft,
         "SHIPMATE_GATE_STATE": "pending",
         "SHIPMATE_COMMENT_MODE": "post",
+        "SHIPMATE_AUTO_SETTLED": settled,
         "SHIPMATE_AUTO_ENVS": "dev",
         "VERB": "auto",
         "REF": HEAD_SHA,
@@ -682,6 +689,63 @@ def test_an_unreadable_autoplan_listing_decides_nothing_warns_and_replies(tmp_pa
             "read; comment `shipmate apply`"
         ),
     ]
+
+
+@bash_only
+@pytest.mark.parametrize("settled", ["", "false"])
+def test_an_unsettled_auto_apply_starts_none_and_replies(tmp_path, settled):
+    """The job that publishes early may have started one. Mutations: test `== "false"` in place
+    of `!= "true"` -- the empty row dispatches, red; give exit 4 the reply of exit 3 -- red."""
+    proc, calls, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], settled=settled)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (_paths(calls), outputs) == ([_LISTING, _jobs(999), _COMMENTS], {})
+    assert proc.stderr.splitlines() == [
+        (
+            "::warning::the job that publishes this plan early ended before it could tell whether "
+            "it started an auto apply; this job starts none"
+        )
+    ]
+    assert (tmp_path / "reply.md").read_text(encoding="utf-8").splitlines()[:3] == [
+        "### shipmate apply",
+        "",
+        (
+            "🔴 failed: auto apply not started: the job that publishes this plan early ended "
+            "before it could tell whether it started one; look in the Actions tab, then comment "
+            "`shipmate apply`"
+        ),
+    ]
+
+
+@bash_only
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"attempt": "2"},
+        {"is_draft": "true"},
+        {"event": json.dumps({"action": "synchronize", "pull_request": {"draft": True}})},
+        {"cells": [("dev", False), ("prod", True)]},
+        {"runs": jsonl(_autoplan(999), _autoplan(1000))},
+    ],
+    ids=["re-run", "draft", "push-onto-a-draft", "no-changed-auto", "newer-autoplan"],
+)
+def test_an_unsettled_run_that_starts_no_auto_apply_anyway_does_not_reply(tmp_path, run):
+    """Mutations: test the `auto-settled` input first in `main` -- every row red; before the auto
+    environments are known -- `no-changed-auto` and `newer-autoplan` red; before the listing is
+    read -- `newer-autoplan` red."""
+    proc, calls, outputs = _run(tmp_path, DECIDE, **{"cells": [("dev", True)], "settled": ""} | run)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (_COMMENTS in _paths(calls), outputs) == (False, {"envs": ""})
+
+
+@bash_only
+def test_an_unreadable_listing_of_an_unsettled_run_says_so(tmp_path):
+    """Whether an auto apply was called for is unknown here, so the listing's reply stands.
+    Mutation: exit `MAYBE` before the listing is read -- red."""
+    proc, _, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], settled="", runs_rc=1)
+    assert (proc.returncode, outputs) == (0, {}), proc.stdout + proc.stderr
+    assert "the autoplan runs of this head could not be read" in (tmp_path / "reply.md").read_text(
+        encoding="utf-8"
+    )
 
 
 @bash_only

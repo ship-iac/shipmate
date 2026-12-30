@@ -1,0 +1,76 @@
+name: shipmate await-cells
+description: Mint a read-only shipmate App installation token, run doctor over the planned cells and wait until each has uploaded its summary (scripts/wait-cells uploaded). Writes nothing on GitHub. A wait that gives up prints why as a notice, leaves `ready` empty and ends the step green; any other failure fails the step.
+inputs:
+  cells:
+    description: "detect's `cells` output: the planned cells, JSON [{environment, stack}, ...]. Empty or of another shape fails the step."
+    required: true
+  app-id:
+    description: shipmate App id (a repo/org variable, not a secret).
+    required: true
+  private-key:
+    description: shipmate App private key (from the shipmate-engine environment secret).
+    required: true
+  head-sha:
+    description: PR head commit SHA, the commit whose workflow files doctor reads.
+    required: true
+  github-vars:
+    description: >-
+      The caller's reachable GitHub variables, serialised with toJSON. Read only when the
+      environment table holds a variable reference; empty when unwired.
+    required: false
+    default: ""
+outputs:
+  ready:
+    description: '`true` when every planned cell has uploaded its summary, else empty.'
+    value: ${{ steps.wait.outputs.ready }}
+  warned:
+    description: plan-doctor's `warned` output, for `actions/summary`'s `doctor-warned`.
+    value: ${{ steps.doctor.outputs.warned }}
+  warnings:
+    description: plan-doctor's `warnings` output, for `actions/summary`'s `doctor-warnings`.
+    value: ${{ steps.doctor.outputs.warnings }}
+runs:
+  using: composite
+  steps:
+    - name: Verify the App key arrived
+      uses: $/actions/verify-app-key
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+    - name: Mint App installation token
+      id: token
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        # The cells still run, so every level is `read`: doctor's probes and the run's lists.
+        permission-checks: read
+        permission-statuses: read
+        permission-pull-requests: read
+        permission-contents: read
+        permission-actions: read
+        permission-environments: read
+
+    - uses: $/actions/plan-doctor
+      id: doctor
+      with:
+        token: ${{ steps.token.outputs.token }}
+        cells: ${{ inputs.cells }}
+        app-id: ${{ inputs.app-id }}
+        github-vars: ${{ inputs.github-vars }}
+        head-sha: ${{ inputs.head-sha }}
+
+    - name: Wait for the cell summaries
+      id: wait
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        SHIPMATE_CELLS: ${{ inputs.cells }}
+      run: |
+        set -euo pipefail
+        rc=0
+        python3 "$GITHUB_ACTION_PATH/../../scripts/wait-cells" uploaded || rc=$?
+        # STOPPED in scripts/wait-cells: the wait gave up and said why.
+        if [ "$rc" = 3 ]; then exit 0; fi
+        [ "$rc" = 0 ] || exit "$rc"
+        echo "ready=true" >> "$GITHUB_OUTPUT"

@@ -1547,7 +1547,7 @@ def test_the_upsert_step_maps_exactly_these_env_vars():
         "HEAD_SHA": "${{ inputs.head-sha }}",
         "BASE_REF": "${{ inputs.base-ref }}",
         "MODE": "${{ steps.gate.outputs.comment_mode }}",
-        "DOCTOR_WARNED": "${{ steps.doctor.outputs.warned }}",
+        "DOCTOR_WARNED": "${{ inputs.doctor-warned || steps.doctor.outputs.warned }}",
         "UNMANAGED": "${{ steps.build.outputs.unmanaged }}",
         "LOST": "${{ steps.build.outputs.lost }}",
         "HELD": "${{ steps.hold.outputs.held }}",
@@ -1654,7 +1654,9 @@ def test_main_writes_the_count_and_pending_outputs_the_action_reads(tmp_path, mo
         "SHIPMATE_IS_DRAFT": "${{ inputs.is-draft }}",
         "SHIPMATE_PLANNED_CELLS_NAMES": "${{ inputs.planned-cell-names }}",
         "SHIPMATE_DETECT_RESULT": "${{ inputs.detect-result }}",
-        "SHIPMATE_DOCTOR_WARNINGS": "${{ steps.doctor.outputs.warnings }}",
+        "SHIPMATE_DOCTOR_WARNINGS": (
+            "${{ inputs.doctor-warnings || steps.doctor.outputs.warnings }}"
+        ),
         "SHIPMATE_LOCKS": "${{ steps.marks.outputs.locks }}",
         "SHIPMATE_STACKED": "${{ steps.marks.outputs.stacked }}",
         "SHIPMATE_STACKED_UNKNOWN": "${{ steps.marks.outputs.stacked_unknown }}",

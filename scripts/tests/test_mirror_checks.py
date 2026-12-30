@@ -242,6 +242,8 @@ EXPECTED_STEP_NAMES = [
     "Mark cells another pull request holds",
     "Build comment + gate state",
     "Decide gate state and comment mode",
+    "Wait for the cell jobs to end",
+    "Say that the run stopped before it published",
     "Write the plan comment",
     "Create apply checks (pending / no-changes)",
     "Create/refresh gate",

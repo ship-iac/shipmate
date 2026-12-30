@@ -57,6 +57,7 @@ _TABLE_READERS = (
     "comment-ops",
     "summary",
     "plan-doctor",
+    "await-cells",
 )
 
 #: The whole detect steps no other guard pins whole, by workflow and action. `apply-run.yml`'s one
@@ -188,7 +189,7 @@ def test_every_table_reader_declares_the_variables_input(action):
     the whole entry.
 
     Mutation: delete the `github-vars:` input block from `apply-detect`, `comment-ops`,
-    `summary` or `plan-doctor`.
+    `summary`, `plan-doctor` or `await-cells`.
     """
     doc = action_yaml(action)
     declared = dict(doc["inputs"].get("github-vars") or {})

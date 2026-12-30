@@ -115,6 +115,7 @@ _SITES = {
     ACTIONS / "claim" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "plan-defer" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "auto-dispatch" / "action.yml": (("runs", "steps"), _ACTION_WITH),
+    ACTIONS / "await-cells" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     WORKFLOWS / "apply-run.yml": (("jobs", "review", "steps"), _WORKFLOW_WITH),
     ACTIONS / "comment-ops" / "action.yml": None,
     ACTIONS / "base-push-plan" / "action.yml": None,
