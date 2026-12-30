@@ -1,0 +1,30 @@
+name: shipmate accept-cells
+description: Rename a download of plan cell summaries to cells/, the directory every reader takes, when it holds exactly one summary of each planned cell (scripts/wait-cells accept). A refused download prints why as a notice, renames nothing, leaves `accepted` empty and ends the step green, so the caller can download again into another directory; any other failure fails the step.
+inputs:
+  cells:
+    description: "detect's `cells` output: the planned cells, JSON [{environment, stack}, ...]. Empty or of another shape fails the step."
+    required: true
+  from:
+    description: The directory of the download, relative to the workspace. An existing cells/ refuses it.
+    required: true
+outputs:
+  accepted:
+    description: '`true` when the download is now cells/, else empty.'
+    value: ${{ steps.accept.outputs.accepted }}
+runs:
+  using: composite
+  steps:
+    - name: Compare the cell summaries with the plan
+      id: accept
+      shell: bash
+      env:
+        SHIPMATE_CELLS: ${{ inputs.cells }}
+        FROM: ${{ inputs.from }}
+      run: |
+        set -euo pipefail
+        rc=0
+        python3 "$GITHUB_ACTION_PATH/../../scripts/wait-cells" accept "$FROM" cells || rc=$?
+        # STOPPED in scripts/wait-cells: failing here would skip the caller's second download.
+        if [ "$rc" = 3 ]; then exit 0; fi
+        [ "$rc" = 0 ] || exit "$rc"
+        echo "accepted=true" >> "$GITHUB_OUTPUT"

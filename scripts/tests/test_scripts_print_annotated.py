@@ -73,6 +73,7 @@ SCRIPTS_EXPECTED = [
     "unlock-result",
     "upsert-comment",
     "verify-environments",
+    "wait-cells",
     "waves",
 ]
 
@@ -122,6 +123,7 @@ BLOCKS = {
     "verify-environments": (
         "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)"
     ),
+    "wait-cells": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
 }
 #: Run by an operator in a terminal, never by a workflow: `onboard` strips `::error::` for human
 #: output itself, and neither `register-app` nor `repin` raises one.

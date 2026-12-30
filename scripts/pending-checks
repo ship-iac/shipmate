@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Emit `POST /check-runs` bodies (JSONL on stdout) for every planned cell and every behind cell.
 
-The summary job creates ALL pending apply checks with ONE App installation
-token, so the App private key never enters the plan matrix cells (they execute
+The job that publishes the plan, `publish` or `summary`, creates ALL pending apply checks with ONE
+App installation token, so the App private key never enters the plan matrix cells (they execute
 PR-head code) and a 256-cell run mints one token, not 256. Changed cells get a
 queued check titled with the plan's counts whose summary is the plan in a fence, cut to
 `CHECK_OUTPUT_CAP` UTF-8 bytes with a link to this run's page; no-change cells a
@@ -36,8 +36,9 @@ reconstructs it exactly. A missing pending check is not a quiet degradation: the
 refuses over it.
 
 Only cells this run has not published are emitted, judged against the head's check runs in the
-JSONL file `SHIPMATE_CHECK_RUNS` (the App `SHIPMATE_APP_ID`'s, newest per name): a re-run of the
-summary job leaves alone a check an apply has completed, or is completing, since. A cell planned
+JSONL file `SHIPMATE_CHECK_RUNS` (the App `SHIPMATE_APP_ID`'s, newest per name): a
+`summary` that is re-run, or that follows a `publish` that failed part way, leaves alone a check
+an apply has completed, or is completing, since. A cell planned
 over this run's own behind record, which an earlier attempt published, gets its plan check
 anyway. A record from a
 newer plan run refuses before any cell summary is read, so an older run never replaces a newer
@@ -46,9 +47,10 @@ run's checks, whatever its cells hold. That refusal exits `NEWER_RUN`. Then the 
 
 A run whose evidence `gate-state.evidence_gap` rejects (a detect or plan job that did not succeed,
 a missing or unparseable `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_BEHIND`, or parsed cell summaries
-that do not match it) emits nothing and reads no plan text, with a `::warning::` when that
-withholds a body. When detect did not succeed and the behind report has a row, it then exits
-`WITHHELD`, so the summary step still writes its publish hold: `gate-hold` turns that hold
+that do not match that count or leave out a cell of `SHIPMATE_PLANNED_CELLS_NAMES`, detect's
+`cells`, compared only when it reads) emits nothing and reads no plan text, with a `::warning::`
+when that withholds a body. When detect did not succeed and the behind report has a row, it then
+exits `WITHHELD`, so the summary step still writes its publish hold: `gate-hold` turns that hold
 `failure` when `summary` fails before its final gate write, so no earlier green stands. Past
 the evidence gap, an empty `SHIPMATE_BASE_REF` refuses before any body is emitted. The
 summary step holds the gate on any exit but 0, `NEWER_RUN` and `WITHHELD`.
@@ -66,7 +68,9 @@ from _shipmate import (
     PLAN_CELL_KEYS,
     PLAN_CELL_SKEW,
     _load,
+    cell_names,
     cell_summaries,
+    command_data,
     current_run_url,
     env_pr_number,
     event_action,
@@ -251,10 +255,16 @@ def main():
         planned_cells=os.environ.get("SHIPMATE_PLANNED_CELLS", ""),
         cell_count=len(cells),
         behind=None if report is None else len(rows),
+        # Every parsed cell, not `todo`: a cell this run already published is not missing.
+        missing=sc.missing_cells(
+            cell_names(os.environ.get("SHIPMATE_PLANNED_CELLS_NAMES", "")) or [],
+            [cell for _, _, cell in cells],
+        ),
     )
     if gap:
         if todo or rows:
-            print(f"::warning::this run publishes no apply check: {gap}", file=sys.stderr)
+            warning = f"this run publishes no apply check: {gap}"
+            print(f"::warning::{command_data(warning)}", file=sys.stderr)
         if detect != "success" and rows:
             raise SystemExit(WITHHELD)
         return

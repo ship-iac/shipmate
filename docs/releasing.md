@@ -376,7 +376,7 @@ dispatch on the scratch branch, or that drift-file dispatch, stops at detect on 
 key: expected. That release's smoke is the `verb=apply` dispatch plus the check below on the
 samples that follow `main`. Otherwise a `verb=plan`
 dispatch on the scratch branch, sent with `-f verb=plan -f pr_number=<n>` and
-no `comment_id` (the shape of the plan `summary`'s replan, which no claim
+no `comment_id` (the shape of a plan run's replan of a moved head, which no claim
 gates; with one, `claim` refuses your login and `detect` does not run), runs `detect` and
 `facts` and fails every other job it starts: the cells, which bind
 `<env>-plan`, and `progress`, `summary`, `gate-hold` and `outcome`, which bind

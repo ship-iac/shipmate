@@ -26,7 +26,7 @@ it, and nothing on stdout:
 6. every job's conclusion is `success`, `skipped` or `failure`: GitHub's re-run of failed jobs
    also re-runs `cancelled` and `timed_out` ones, outside the bound of row 7;
 7. at least one plan cell job of a cell this run planned failed, and every failed job is such a
-   cell job or `shipmate / plan / summary`;
+   cell job, `shipmate / plan / publish` or `shipmate / plan / summary`;
 8. the run's artifacts are listed whole and hold neither `plan.<env>.<slug>` nor
    `cell-summary.<env>.<slug>` of a failed cell (`<slug>` is the stack with `/` as `-`): a
    second upload of either fails;
@@ -70,7 +70,9 @@ from _shipmate import (
 
 ag = _load("apply-gate")
 
-SUMMARY_JOB = ag.CALLER_PREFIX + "summary"
+#: The jobs that publish a plan. A re-run of failed jobs skips a failed `publish`, which runs only
+#: on attempt 1, and `summary` then publishes.
+PUBLISHING_JOBS = {ag.CALLER_PREFIX + "publish", ag.CALLER_PREFIX + "summary"}
 #: The job conclusions a re-run of failed jobs leaves alone (`success`, `skipped`) or re-runs
 #: within row 7's bound (`failure`).
 _BOUNDED = ("success", "skipped", "failure")
@@ -121,7 +123,7 @@ def _failed_cells(jobs, cells):
     """Row 7: the planned cells whose plan job failed, or a reason string."""
     checks = {ag.plan_check_name(c["stack"], c["environment"]): c for c in cells}
     failed = {j["name"] for j in jobs if j.get("conclusion") == "failure"}
-    if stray := sorted(failed - set(checks) - {SUMMARY_JOB}):
+    if stray := sorted(failed - set(checks) - PUBLISHING_JOBS):
         return f"its failed job {stray[0]} is no plan cell this run planned"
     if not (hit := failed & set(checks)):
         return "no plan cell this run planned failed in it"

@@ -5,7 +5,7 @@ Three modes, selected via SHIPMATE_DOCTOR_MODE:
 - annotate: run the probes and emit GitHub workflow-command annotations
   (::warning::/::notice::) on stdout, one line per finding, then `warned` and
   `warnings` (the count `warnings_and_count` returns) to GITHUB_OUTPUT. Used by
-  actions/summary right after a plan run. NEVER fails the run: a probe
+  actions/plan-doctor in a plan run. NEVER fails the run: a probe
   error becomes a 'could not verify' note — doctor guards onboarding, it
   must not take down the plan path.
 - report: render the PR report comment on demand — the fourteen live probes'
@@ -69,6 +69,7 @@ from _shipmate import (
     MIN_RETRY_CALL,
     _load,
     approval_rules,
+    cell_names,
     check_runs,
     clock,
     code_owner_review,
@@ -2079,8 +2080,8 @@ CONFIG_REFERENCES = (
     f"`{CONFIG_PATH}` at the commit under examination takes these values from GitHub "
     "variables instead of holding them: {refs}. Every run resolves them again from "
     "repository and organization variables, never from a cell's Environment; in comment-ops "
-    "and the plan summary and `defer-auto` jobs a `shipmate-engine` Environment variable of the "
-    "same name wins."
+    "and the plan `publish`, `summary` and `defer-auto` jobs a `shipmate-engine` Environment "
+    "variable of the same name wins."
 )
 
 
@@ -2562,10 +2563,17 @@ def _declared_envs(cells_dir):
     return envs
 
 
+def _planned_envs(raw):
+    """The environments of the planned cells `raw`, detect's `cells` JSON; none when it does not
+    read as a list of cells."""
+    return {c["environment"] for c in cell_names(raw) or () if c["environment"]}
+
+
 def ctx_from_env():
     repo = os.environ["GITHUB_REPOSITORY"]
+    planned = os.environ.get("SHIPMATE_CELLS", "")
     cells = pathlib.Path(os.environ.get("SHIPMATE_CELLS_DIR", "cells"))
-    envs = _declared_envs(cells)
+    envs = _planned_envs(planned) if planned else _declared_envs(cells)
     return {
         "repo": repo,
         "app_id": os.environ["SHIPMATE_APP_ID"],
@@ -2675,7 +2683,7 @@ def harvest_pending(lines, app_id=""):
 #: The check-runs listing's jq projection: every field `latest_check_ids`, `harvest_pending`
 #: and `ag.plan_records` read, the nested `app.id` included.
 _CHECK_RUNS_JQ = (
-    ".check_runs[] | {id, name, status, started_at, external_id, "
+    ".check_runs[] | {id, name, status, conclusion, started_at, external_id, "
     "app: {id: .app.id}, app_slug: .app.slug}"
 )
 

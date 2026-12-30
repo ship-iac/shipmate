@@ -3,8 +3,8 @@
 
 Seven values -- head SHA, head repository, head branch, base branch, pull-request number,
 draft flag, and whether a human named this run -- from one pull-request object. The
-`facts` job's answer decides what `summary` publishes; `detect` reads its own, and a `detect`
-head or base branch other than the `facts` one publishes nothing.
+`facts` job's answer decides what `publish` and `summary` publish; `detect` reads its own, and
+a `detect` head or base branch other than the `facts` one publishes nothing.
 
 Payload-preferred. Under `pull_request` / `pull_request_target` every value comes
 from GITHUB_EVENT_PATH, so the autoplan path cannot disagree with the event that

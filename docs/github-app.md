@@ -179,7 +179,7 @@ repository you cannot read leaves `DEFAULT_BRANCH` empty, and without it the
 `PUT` has already created the environment with `custom_branch_policies: true`
 while the `POST` writes a policy named `""` (or 422s). Either way the environment
 admits no ref and fails closed: every job binding `shipmate-engine` is refused,
-starting with the plan run's `summary`, so no `shipmate / gate` status or apply
+the plan run's `publish` and `summary` included, so no `shipmate / gate` status or apply
 check is written and comment commands go unanswered. Re-running this against an already-onboarded
 repository makes the `POST` fail with "name has already been taken", which is
 harmless — the policy is already there.
@@ -337,7 +337,7 @@ manifest and the installed App's token both look correct. The gap is the
 un-approved request, not a code or config bug. A mint that requests the new
 scope fails outright, so what breaks is whatever requests it. `shipmate doctor`
 mints a token requesting the manifest's whole set and reports that mint failing
-on any missing permission. A scope the plan run's `summary` mint requests stops
+on any missing permission. A scope that the token mint of the plan run's `summary` requests stops
 every plan run writing apply checks or a `shipmate / gate` status.
 `shipmate unlock <env> --evict`'s mint requests `actions: read`, to list the
 lock holders' live runs; the manifest's `actions: write` covers it.
@@ -369,7 +369,7 @@ actual work here:
   bare `<env>` for a `split: false` entry). Detect refuses the name
   `shipmate-engine`, so no plan cell binds the engine's own environment. What makes
   the rest inert is that the whole job graph is engine-owned: `secrets.SHIPMATE_APP_PRIVATE_KEY`
-  is named only in the `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs of engine `plan.yml`,
+  is named only in the `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `publish`, `summary`, `gate-hold` and `outcome` jobs of engine `plan.yml`,
   none of which checks anything out, and a branch author cannot edit that file. The consumer's `shipmate.yml`
   names the secret in the `shipmate` job's `secrets:` block, and
   `pull_request_target` runs the default branch's copy of that file rather than
@@ -380,7 +380,7 @@ actual work here:
   default-branch copy pins — never by anything the pull request writes.
 
   **The constraint that follows: no job in engine `plan.yml` other than
-  `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` may reference a `shipmate-engine` secret.** Adding one hands it to a
+  `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `publish`, `summary`, `gate-hold` and `outcome` may reference a `shipmate-engine` secret.** Adding one hands it to a
   plan cell whose environment the branch chooses.
   `scripts/tests/test_cells_hold_no_app_key.py` is the guard.
 - **A `push` to a non-default branch cannot reach the key.** Measured, not
@@ -395,8 +395,8 @@ actual work here:
   autoplan reaches the `plan` job through `pull_request_target`, which evaluates
   at the default-branch ref, whatever the pull request's base, rather than the
   pull request head, so its trusted
-  `summary` job — inside the engine's reusable `.github/workflows/plan.yml` —
-  satisfies the policy. The other trigger that reaches it, the
+  `publish` and `summary` jobs — inside the engine's reusable `.github/workflows/plan.yml` —
+  satisfy the policy. The other trigger that reaches it, the
   `workflow_dispatch` a commented `shipmate plan` sends, is dispatched on the
   default branch and satisfies the policy the way `push` does; the dispatch body
   states the verb and a pull request number, and no ref a commenter picks decides
@@ -425,7 +425,8 @@ actual work here:
   first step refuses a head repository other than this one before any step uses
   the key, `defer-auto`, which carries `summary`'s fork clause and runs only on a
   ready-for-review run's first attempt after
-  `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs only in a
+  `defer` named an earlier plan run, `publish`, which carries `summary`'s fork clause and runs only
+  on the first attempt of a pull-request event's run, the `summary` job, `gate-hold`, which runs only in a
   run that was not cancelled, and then when `summary` ended `cancelled` or `failure`, or
   was skipped beside a `facts` and a `detect` that both succeeded on a different
   head or base branch, which a fork's run never reaches because `detect` refuses a
@@ -436,8 +437,8 @@ actual work here:
   do not own its steps.
   Reaching the key from a pull-request-side trigger is safe only in that shape —
   see `docs/hardening.md` §Contributors without push access.
-- **The plan-text digest is authored in that job, and does not widen the
-  boundary.** The `summary` job hashes the whole `plan.txt` it already downloads
+- **The plan-text digest is authored in the job that publishes the plan, and does
+  not widen the boundary.** `publish` or `summary` hashes the whole `plan.txt` it already downloads
   for the plan comment and the apply checks: reading author-produced data is not
   executing it, and no new secret enters the job. Re-rendering the plan there instead of
   hashing it was rejected for exactly this reason — the render needs the plan
@@ -453,15 +454,15 @@ actual work here:
   *other* identity — `GITHUB_TOKEN`'s `github-actions` identity, or a
   different GitHub App — posting a status under the same context, which
   without the pin would satisfy the required check outright.
-- The `summary` job's `if:` is load-bearing rather than belt-and-braces. It
+- The `if:` of the `publish` and `summary` jobs is load-bearing rather than belt-and-braces. It
   refuses when the head repository the `facts` job resolved differs from
   `github.repository`, and an empty value — what a failed `facts` job yields —
   refuses too; no trigger rescues either. The head repository is produced one
   job earlier in the same engine-owned file, so nothing a consumer writes can
   weaken it. Under `pull_request_target` a fork's pull request *does* reach the
-  default-branch ref, so nothing else would stop that job. Being on the job, a refusal
+  default-branch ref, so nothing else would stop those jobs. Being on the job, a refusal
   never enters the environment.
-- A draft is not refused there. A draft's autoplan skips its plan jobs, enters
+- `summary` does not refuse a draft. A draft's autoplan skips its plan jobs, `publish` included, enters
   `shipmate-engine` like any other plan run, and the `summary` job writes
   `shipmate / gate` pending with the draft reason. The run creates no apply
   check, so `gate-refresh` has nothing to green that status over, and the draft

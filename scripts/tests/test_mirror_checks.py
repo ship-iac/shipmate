@@ -238,11 +238,12 @@ EXPECTED_STEP_NAMES = [
     "Mint App installation token",
     "Hold the gate while apply checks publish",
     "Mirror this run's per-cell plan checks onto the head",
-    "$/actions/python-yaml",
-    "Doctor: settings-drift warnings (annotations only, never blocks)",
+    "$/actions/plan-doctor",
     "Mark cells another pull request holds",
     "Build comment + gate state",
     "Decide gate state and comment mode",
+    "Wait for the cell jobs to end",
+    "Say that the run stopped before it published",
     "Write the plan comment",
     "Create apply checks (pending / no-changes)",
     "Create/refresh gate",
@@ -267,10 +268,12 @@ _MIRROR = "Mirror this run's per-cell plan checks onto the head"
 
 def test_the_mirror_runs_only_for_an_on_demand_plan():
     """Unconditional would put a second producer behind every plan check name on a pull-request
-    run, where those checks are already on the head. A superseded run mirrors nothing.
-    Mutation: drop `inputs.on-demand == 'true' &&` -> red."""
+    run, where those checks are already on the head. A superseded run mirrors nothing,
+    and one started early writes only the publish hold before the cells end. Mutations: drop
+    `inputs.on-demand == 'true' &&` or `inputs.early != 'true' &&` -> red."""
     assert step_by("summary", name=_MIRROR)["if"] == (
-        "${{ inputs.on-demand == 'true' && steps.hold.outputs.superseded != 'true' }}"
+        "${{ inputs.on-demand == 'true' && inputs.early != 'true' && "
+        "steps.hold.outputs.superseded != 'true' }}"
     )
 
 

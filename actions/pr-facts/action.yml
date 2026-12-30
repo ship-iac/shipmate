@@ -3,7 +3,7 @@ description: >-
   Resolve the pull request's facts (head SHA, head repository, head branch, base branch,
   number, draft flag) for either plan trigger: from the event payload on a pull-request event, from the
   API by the dispatched pr_number otherwise. Four plan jobs run it: `facts`, whose outputs decide
-  what `summary` publishes; `detect` (refuse-fork, before its checkout), which reads the same facts itself;
+  what `publish` and `summary` publish; `detect` (refuse-fork, before its checkout), which reads the same facts itself;
   `draft` (strict-draft); and `defer` (refuse-fork). A `detect` that succeeded on a head or base
   branch other than `facts'` publishes nothing. With strict-draft, on a pull-request event whose payload says draft, the
   draft flag is read once more from the API, so a ready click after the push plans. Needs `pull-requests: read` on the
@@ -20,10 +20,10 @@ outputs:
     description: The pull request's head commit. Name it as every checkout's `ref:` and as plan-cell's `expected-head`.
     value: ${{ steps.facts.outputs.head_sha }}
   head-repo:
-    description: The head repository's full name (owner/repo). What build-matrix's fork refusal and the engine plan workflow's summary guard decide on.
+    description: The head repository's full name (owner/repo). What build-matrix's fork refusal and the engine plan workflow's `publish` and `summary` guards decide on.
     value: ${{ steps.facts.outputs.head_repo }}
   head-ref:
-    description: The pull request's head branch name; a pull request that names none is refused. What build-matrix recognizes a drift pull request by, and where the summary job's lock marks end a walk of a holder's base branches.
+    description: The pull request's head branch name; a pull request that names none is refused. What build-matrix recognizes a drift pull request by, and where the plan's lock marks end a walk of a holder's base branches.
     value: ${{ steps.facts.outputs.head_ref }}
   base-ref:
     description: The pull request's base branch name. Detect reads its tip, plans the changes since the head's merge base with it, and finds the cells the base changed since the branch left it.
@@ -32,7 +32,7 @@ outputs:
     description: The pull request's number.
     value: ${{ steps.facts.outputs.pr_number }}
   is-draft:
-    description: '"true" when the pull request is a draft: the payload''s flag on a pull-request event (re-read from the API under `strict-draft` when the payload says draft), the API''s for a dispatched run. Autoplan skips a draft; an explicitly requested plan does not. The summary job passes it to the gate, which a draft autoplan writes pending.'
+    description: '"true" when the pull request is a draft: the payload''s flag on a pull-request event (re-read from the API under `strict-draft` when the payload says draft), the API''s for a dispatched run. Autoplan skips a draft; an explicitly requested plan does not. The `publish` and `summary` jobs pass it to the gate, which a draft autoplan writes pending.'
     value: ${{ steps.facts.outputs.is_draft }}
   on-demand:
     description: '"true" when a human named this plan (the workflow_dispatch leg), "false" for a pull-request event. Read by the summary job, where "true" mirrors the run''s per-cell checks onto the head, lets gate-state tell a requested plan from a draft autoplan, and posts the plan comment (`⚪ nothing planned`) when no cell was planned; and by the outcome job, which replies on "true" when the run ends without writing its plan comment (when this action fails, the outcome job replies only for a run that owns its comment).'

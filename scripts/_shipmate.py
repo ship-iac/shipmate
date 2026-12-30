@@ -1007,7 +1007,7 @@ def utf8_output():
             stream.reconfigure(encoding="utf-8")
 
 
-#: A plan cell summary's keys and types, which plan-cell writes and the summary job reads.
+#: A plan cell summary's keys and types, which plan-cell writes and the plan's publishing jobs read.
 PLAN_CELL_KEYS = {"stack": str, "environment": str, "changed": bool}
 #: Only a fresh plan rewrites a skewed plan cell summary, so the remedy ends in a re-plan.
 PLAN_CELL_SKEW = (

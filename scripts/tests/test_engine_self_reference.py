@@ -22,7 +22,7 @@ LOCAL_PREFIX = "$/actions/"
 REMOTE_PREFIX = "ship-iac/shipmate/"
 #: Composite actions today. Hand-written: the two tests globbing `actions/*/action.yml` assert
 #: nothing at all if that glob matches nothing.
-ACTION_COUNT = 45
+ACTION_COUNT = 48
 SHA_PIN = re.compile(r"ship-iac/shipmate/[^@\s'\"]+@[0-9a-f]{40}")
 
 
@@ -108,7 +108,7 @@ def test_every_job_running_an_engine_action_is_counted():
         for job_name, job in (doc.get("jobs") or {}).items()
         if any(_uses(s).startswith(LOCAL_PREFIX) for s in job.get("steps") or [])
     ]
-    assert len(covered) == 36, f"{len(covered)} jobs run an engine action: {covered}"
+    assert len(covered) == 37, f"{len(covered)} jobs run an engine action: {covered}"
 
 
 #: The steps that run an engine action calling `scripts/doctor`, and so must hand it the
@@ -120,9 +120,15 @@ ENGINE_ENV = {
 }
 DOCTOR_STEPS = {
     "comment-ops.yml:ops:" + local_action("comment-ops"): ENGINE_ENV,
+    "plan.yml:publish:" + local_action("await-cells"): ENGINE_ENV,
+    "plan.yml:publish:" + local_action("summary"): ENGINE_ENV,
     "plan.yml:summary:" + local_action("summary"): ENGINE_ENV,
 }
-DOCTOR_ACTIONS = {local_action("comment-ops"), local_action("summary")}
+DOCTOR_ACTIONS = {
+    local_action("comment-ops"),
+    local_action("summary"),
+    local_action("await-cells"),
+}
 
 
 def test_the_doctor_steps_pass_the_engine_repository():
@@ -132,7 +138,8 @@ def test_the_doctor_steps_pass_the_engine_repository():
     rejects such a workflow file at load, measured on this branch. The calling step carries it
     instead, and the composite's `run` steps inherit it. Both sets are compared whole, so a step
     that gains a doctor action without the env entry, or keeps the entry after losing the action,
-    reddens. Mutations: delete the `env:` block from plan.yml's summary step; `github.workflow_sha`
+    reddens. Mutations: delete the `env:` block from plan.yml's summary step or from
+    `publish`'s `await-cells` step; `github.workflow_sha`
     for `job.workflow_sha` there; delete `SHIPMATE_ENGINE_SHA` from comment-ops.yml's `ops`
     step."""
     runs_doctor, carries_env = set(), {}
@@ -174,6 +181,7 @@ def test_composite_actions_reach_nested_actions_through_the_local_path_only():
     assert local == {
         local_action("auto-dispatch"),
         local_action("cell-init"),
+        local_action("plan-doctor"),
         local_action("python-yaml"),
         local_action("verify-app-key"),
     }
@@ -182,6 +190,7 @@ def test_composite_actions_reach_nested_actions_through_the_local_path_only():
 #: Every engine action referenced from a workflow step or a composite action step, hand-written
 #: rather than derived from the files under test.
 LOCAL_ACTIONS = {
+    "accept-cells",
     "apply-cell",
     "apply-complete",
     "apply-release",
@@ -193,6 +202,7 @@ LOCAL_ACTIONS = {
     "apply-waiters",
     "apply-summary",
     "auto-dispatch",
+    "await-cells",
     "base-push-plan",
     "build-matrix",
     "cell-complete",
@@ -214,6 +224,7 @@ LOCAL_ACTIONS = {
     "outcome-reply",
     "plan-cell",
     "plan-defer",
+    "plan-doctor",
     "pr-facts",
     "pre-apply",
     "python-yaml",

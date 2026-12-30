@@ -1,8 +1,9 @@
 """The gate-writing jobs queue per head, and a cancelled plan summary leaves a hold.
 
 Threat model: accidental interleaving of engine jobs on one head -- an apply's gate
-refresh, a same-head re-plan's summary, a summary re-run. Each `summary` job
-runs in the group `shipmate-gate-<head sha>` with `cancel-in-progress: false` and `queue: max`: a
+refresh, a same-head re-plan's summary, a summary re-run. Each `summary` job and plan.yml's
+`publish` run in the group `shipmate-gate-<head sha>` with `cancel-in-progress: false` and
+`queue: max`: a
 job-level group in a called workflow is shared across runs and across called workflows, up to 100
 arrivals wait in it, and an arrival at a full queue is cancelled. GitHub rejects `queue: max`
 beside `cancel-in-progress: true`. The `github.run_id` fallback keeps an empty head SHA (a failed
@@ -24,13 +25,15 @@ from _loader import ENGINE, ENGINE_ENVIRONMENT, workflow_jobs, workflow_yaml
 
 #: Hand-written per workflow: each names its head SHA differently, and a hyphen/underscore slip
 #: keys an empty value, which the fallback turns into a group of one.
+_PLAN = {
+    "group": "shipmate-gate-${{ needs.facts.outputs.head-sha || github.run_id }}",
+    "cancel-in-progress": False,
+    "queue": "max",
+}
 EXPECTED = {
-    "plan.yml": {
-        "group": "shipmate-gate-${{ needs.facts.outputs.head-sha || github.run_id }}",
-        "cancel-in-progress": False,
-        "queue": "max",
-    },
-    "apply-run.yml": {
+    ("plan.yml", "publish"): _PLAN,
+    ("plan.yml", "summary"): _PLAN,
+    ("apply-run.yml", "summary"): {
         "group": "shipmate-gate-${{ inputs.ref || github.run_id }}",
         "cancel-in-progress": False,
         "queue": "max",
@@ -38,12 +41,12 @@ EXPECTED = {
 }
 
 
-@pytest.mark.parametrize("workflow", sorted(EXPECTED))
-def test_every_gate_writing_summary_is_serialized_per_head(workflow):
-    """Mutations: delete `concurrency` from any one summary; drop `queue: max` from any one;
+@pytest.mark.parametrize(("workflow", "job"), sorted(EXPECTED))
+def test_every_gate_writing_summary_is_serialized_per_head(workflow, job):
+    """Mutations: delete `concurrency` from any one job; drop `queue: max` from any one;
     `queue: single`; `cancel-in-progress: true` beside `queue: max`; drop the
     `|| github.run_id` fallback."""
-    assert workflow_jobs(workflow)["summary"].get("concurrency") == EXPECTED[workflow]
+    assert workflow_jobs(workflow)[job].get("concurrency") == EXPECTED[workflow, job]
 
 
 HOLD_DESCRIPTION = (

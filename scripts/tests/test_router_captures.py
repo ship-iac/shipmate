@@ -96,7 +96,7 @@ def test_apply_queue_reads_an_ended_apply_run(kind, call, cells):
     assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
 
 
-def test_summary_completed():
-    """Mutation: `_summary_completed` reads `plan / summary` without the entry job -- red."""
+def test_the_publishing_job():
+    """Mutation: `_publisher` reads `plan / summary` without the entry job -- red."""
     jobs = _jobs("autoplan-47722377673")
-    assert gs._summary_completed(47722377673, jobs) == "2026-12-07T00:27:45Z"
+    assert gs._publisher(47722377673, jobs)["completed_at"] == "2026-12-07T00:27:45Z"

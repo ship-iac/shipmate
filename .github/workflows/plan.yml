@@ -2,8 +2,8 @@ name: plan
 on:
   workflow_call:
     inputs:
-      # `detect`, the plan cells and `summary` take it; `claim`, `facts`, `draft`, `retarget`,
-      # `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
+      # `detect`, the plan cells, `publish` and `summary` take it; `claim`, `facts`, `draft`,
+      # `retarget`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
       # All `required: false`: the App key lives only on `shipmate-engine` and the cells bind
@@ -20,7 +20,7 @@ permissions: {}
 cache-mode: read
 jobs:
   # Claims the comment before any work, so a retried dispatch whose first landed reads `taken` and
-  # does nothing. A run with no `comment_id` (autoplan, the summary's, post-merge run's or drift report's
+  # does nothing. A run with no `comment_id` (autoplan, a plan run's, post-merge run's or drift report's
   # replan) skips this job, and the gates below admit it by that empty input, never by the claim's result.
   claim:
     if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.comment_id != '' }}
@@ -40,9 +40,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # The producer of the facts `summary` publishes on. `detect` reads its own beside this job, and
-  # `plan` and `summary` publish only when both name one head and base branch. Its own job: `detect`
-  # can fail on an `hcl-check` failure, and `summary` must still be told which head to gate.
+  # The facts `publish` and `summary` publish on. After a successful `detect`, which reads its own,
+  # neither they nor `plan` run unless both name one head and base branch. Its own job: `summary`
+  # must know which head to gate after a failed `detect` too.
   facts:
     needs: [claim]
     # A status function, so a skipped `claim` does not skip this job; a failed one gates it closed.
@@ -63,8 +63,8 @@ jobs:
       - id: facts
         uses: $/actions/pr-facts
 
-  # Re-reads a draft payload's flag for `detect` and `summary`, so a ready click after the push
-  # plans. A failed or unreadable read writes no `is_draft`, which `summary` turns into a failure.
+  # Re-reads a draft payload's flag for `detect`, `publish` and `summary`, so a ready click after the
+  # push plans. A failed or unreadable read writes no `is_draft`, which `summary` turns into a failure.
   # `toJSON`: GitHub's `==` reads a null flag equal to `false`.
   draft:
     if: ${{ github.event_name == 'pull_request_target' && toJSON(github.event.pull_request.draft) == 'true' }}
@@ -79,7 +79,7 @@ jobs:
         with: { strict-draft: "true" }
 
   # A base change holds the gate before anything plans: a publish hold, as `refresh` greens a plain
-  # `pending`, on the payload head so it lands before `summary`'s write. A failed write fails the
+  # `pending`, on the payload head so it lands before the plan's own writes. A failed write fails the
   # run, which every reader of a `completed` `success` run then reads as not succeeded.
   retarget:
     if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'edited' && github.event.changes.base && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id && github.run_attempt == '1' }}
@@ -118,9 +118,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Names the push run that already published this ready-for-review head; `detect` and `summary`
-  # skip. Another head repository id skips it (`head.repo.fork` is true in a forked consumer; a
-  # null repository reads 0). Its first step refuses one too, case-sensitively, before the App key.
+  # Names the push run that already published this ready-for-review head, so this run plans nothing.
+  # Another head repository id skips it (`head.repo.fork` is true in a forked consumer; a null
+  # repository reads 0). Its first step refuses one too, case-sensitively, before the App key.
   defer:
     if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id }}
     runs-on: ubuntu-slim
@@ -228,8 +228,9 @@ jobs:
 
   plan:
     needs: [facts, detect]
-    # The head-match clause, identical in `summary` and `gate-hold`: the cells check out the head
-    # `facts` names, so they plan only the matrix `detect` built from that head and base branch.
+    # The head-match clause, identical in `publish`, `summary` and `gate-hold`: the cells check out
+    # the head `facts` names, so they plan only the matrix `detect` built from that head and base
+    # branch.
     if: ${{ !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.empty == 'false' && needs.facts.outputs.head-sha != '' && needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && needs.detect.outputs.base_ref == needs.facts.outputs.base-ref }}
     runs-on: ${{ inputs.runs_on }}
     permissions:
@@ -265,17 +266,152 @@ jobs:
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
 
-  # Holds the App key and, like every `shipmate-engine` job, checks nothing out, so
-  # `pull_request_target` runs no consumer content here. Its `if:` trusts `facts`; a succeeded
-  # `detect` must name `facts`' head and base branch; a failed one publishes its red gate without it.
+  # Publishes a good autoplan from a job that starts beside the cells and waits for them; any other
+  # plan is `summary`'s, which runs unless this job published. Before every cell ended `success` it
+  # writes nothing on the head but the publish hold. Holds the App key and checks nothing out.
+  publish:
+    needs: [facts, draft, defer, detect, retarget]
+    # Attempt 1 only: `wait-cells` reads no other. At most `max_parallel` cells, fewer than 20, on
+    # GitHub's own runner names: beyond these the cells could wait for the runner this job holds.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request_target' && github.run_attempt == '1' &&
+      needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository &&
+      !startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/') &&
+      needs.detect.result == 'success' && needs.detect.outputs.empty == 'false' &&
+      needs.facts.outputs.head-sha != '' &&
+      needs.detect.outputs.head_sha == needs.facts.outputs.head-sha &&
+      needs.detect.outputs.base_ref == needs.facts.outputs.base-ref &&
+      needs.detect.outputs.count < 20 &&
+      fromJSON(needs.detect.outputs.count) <= fromJSON(needs.detect.outputs.max_parallel) &&
+      contains(fromJSON('["ubuntu-latest", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-26.04", "ubuntu-26.04-arm"]'), inputs.runs_on) }}
+    runs-on: ${{ inputs.runs_on }}
+    # 12 minutes for the two waits, the rest for the downloads and the publishing.
+    timeout-minutes: 20
+    # `summary`'s group: one gate writer per head at a time.
+    concurrency:
+      group: shipmate-gate-${{ needs.facts.outputs.head-sha || github.run_id }}
+      cancel-in-progress: false
+      queue: max
+    environment: { name: shipmate-engine, deployment: false }
+    permissions:
+      contents: read
+    outputs:
+      # The attempt that published, so `summary` tells it from one a re-run carried over. `outcome`:
+      # under `continue-on-error` the `conclusion` of a failed step reads `success`.
+      published: ${{ steps.summary.outcome == 'success' && github.run_attempt || '' }}
+      # `true` only when this job cannot have started an auto apply. Empty says it may have.
+      stopped: ${{ (steps.summary.outcome == 'skipped' || steps.summary.outputs.stopped == 'true') && 'true' || '' }}
+    steps:
+      # A self-hosted runner under one of GitHub's names could run a cell's pull request code beside
+      # the App key, so there this step skips, and every later one with it. The actions and downloads
+      # below continue on error: without `published`, `summary` publishes this plan.
+      - name: Wait for the plan cell summaries
+        if: ${{ runner.environment == 'github-hosted' }}
+        id: await
+        uses: $/actions/await-cells
+        continue-on-error: true
+        # As `summary`'s: doctor runs in this action.
+        env:
+          SHIPMATE_ENGINE_REPO: ${{ job.workflow_repository }}
+          SHIPMATE_ENGINE_SHA: ${{ job.workflow_sha }}
+        with:
+          cells: ${{ needs.detect.outputs.cells }}
+          head-sha: ${{ needs.facts.outputs.head-sha }}
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+          github-vars: ${{ toJSON(vars) }}
+      - name: Download plan cell summaries
+        if: ${{ steps.await.outputs.ready == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          pattern: cell-summary.*
+          path: cells-1
+      - name: Compare the download with the plan
+        if: ${{ steps.await.outputs.ready == 'true' }}
+        id: first
+        uses: $/actions/accept-cells
+        continue-on-error: true
+        with:
+          cells: ${{ needs.detect.outputs.cells }}
+          from: cells-1
+      # A download right after the upload can miss an artifact the list already shows.
+      - name: Wait before the second download
+        if: ${{ steps.await.outputs.ready == 'true' && steps.first.outputs.accepted != 'true' }}
+        run: sleep 1
+      # A new directory: leftovers of the first download would count as cells.
+      - name: Download plan cell summaries again
+        if: ${{ steps.await.outputs.ready == 'true' && steps.first.outputs.accepted != 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          pattern: cell-summary.*
+          path: cells-2
+      - name: Compare the second download with the plan
+        if: ${{ steps.await.outputs.ready == 'true' && steps.first.outputs.accepted != 'true' }}
+        id: second
+        uses: $/actions/accept-cells
+        continue-on-error: true
+        with:
+          cells: ${{ needs.detect.outputs.cells }}
+          from: cells-2
+      # The inputs of `summary`'s call word for word, but the plan's result and the last four.
+      - uses: $/actions/summary
+        if: ${{ steps.first.outputs.accepted == 'true' || steps.second.outputs.accepted == 'true' }}
+        id: summary
+        continue-on-error: true
+        env:
+          SHIPMATE_ENGINE_REPO: ${{ job.workflow_repository }}
+          SHIPMATE_ENGINE_SHA: ${{ job.workflow_sha }}
+        with:
+          pr-number: ${{ needs.facts.outputs.pr-number }}
+          head-sha: ${{ needs.facts.outputs.head-sha }}
+          head-ref: ${{ needs.facts.outputs.head-ref }}
+          base-ref: ${{ needs.facts.outputs.base-ref }}
+          detect-result: ${{ !(needs.draft.result == 'skipped' || (needs.draft.result == 'success' && needs.draft.outputs.is_draft != '')) && 'failure' || needs.detect.result }}
+          detect-refusal: ${{ !(needs.draft.result == 'skipped' || (needs.draft.result == 'success' && needs.draft.outputs.is_draft != '')) && 'could not re-read whether the pull request is a draft; push again or comment shipmate plan' || needs.detect.outputs.refusal }}
+          # The run waits for every cell's `success` before it publishes; `plan` is not in `needs`.
+          plan-result: success
+          planned-cells: ${{ needs.detect.outputs.count }}
+          planned-cell-names: ${{ needs.detect.outputs.cells }}
+          on-demand: ${{ needs.facts.outputs.on-demand }}
+          is-draft: ${{ needs.draft.result == 'skipped' && needs.facts.outputs.is-draft || needs.draft.outputs.is_draft }}
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+          github-vars: ${{ toJSON(vars) }}
+          unmanaged-stacks: ${{ needs.detect.outputs.unmanaged }}
+          lost-env-tags: ${{ needs.detect.outputs.lost }}
+          env-order: ${{ needs.detect.outputs.env_order }}
+          command-hints: ${{ needs.detect.outputs.command_hints }}
+          auto-envs: ${{ needs.detect.outputs.auto_envs }}
+          targeted-envs: ${{ needs.detect.outputs.targeted_envs }}
+          behind: ${{ needs.detect.outputs.behind }}
+          early: "true"
+          auto-settled: "true"
+          doctor-warned: ${{ steps.await.outputs.warned }}
+          doctor-warnings: ${{ steps.await.outputs.warnings }}
+      # As `summary`'s two steps, which `gate-status published` reads in the job that published.
+      - name: An auto environment changed
+        if: ${{ steps.summary.outcome == 'success' && steps.summary.outputs.auto-change == 'yes' }}
+        run: "true"
+      - name: No auto environment changed
+        if: ${{ steps.summary.outcome == 'success' && steps.summary.outputs.auto-change == 'no' }}
+        run: "true"
+
+  # Publishes every plan `publish` did not. Holds the App key and, like every `shipmate-engine` job,
+  # checks nothing out, so `pull_request_target` runs no consumer content here. A succeeded `detect`
+  # must name `facts`' head and base branch; a failed one publishes its red gate without it.
   summary:
-    needs: [facts, draft, defer, detect, plan, retarget]
-    # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
-    # content. A draft is not skipped here: `detect` skips it, and gate-state writes the gate
-    # pending with the reason, so the pull request says why nothing was planned.
+    needs: [facts, draft, defer, detect, plan, retarget, publish]
+    # The fork clause alone guards App-key exposure over fork-authored content. A draft is not
+    # skipped: gate-state writes its gate pending with the reason. `published` names an attempt: a
+    # re-run carries `publish` over, and this job then publishes the new result.
     if: >-
       ${{ !cancelled() && needs.facts.outputs.head-repo != '' &&
       needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' &&
+      needs.publish.outputs.published != github.run_attempt &&
       (needs.detect.result != 'success' || (needs.facts.outputs.head-sha != '' &&
       needs.detect.outputs.head_sha == needs.facts.outputs.head-sha &&
       needs.detect.outputs.base_ref == needs.facts.outputs.base-ref)) }}
@@ -352,8 +488,12 @@ jobs:
           auto-envs: ${{ needs.detect.outputs.auto_envs }}
           targeted-envs: ${{ needs.detect.outputs.targeted_envs }}
           behind: ${{ needs.detect.outputs.behind }}
+          # Only one of the two jobs may start the auto apply. A `publish` that failed or was lost
+          # leaves `stopped` empty: it may have.
+          auto-settled: ${{ needs.publish.result == 'skipped' || needs.publish.outputs.stopped == 'true' }}
       # `gate-status published` reads these two steps' conclusions by name (`AUTO_STEP_YES`,
-      # `AUTO_STEP_NO`); a ready-for-review run deferring to this one skips `defer-auto` on `no`.
+      # `AUTO_STEP_NO`), here or in `publish`; a ready-for-review run deferring to this one skips
+      # `defer-auto` on `no`.
       - name: An auto environment changed
         if: ${{ steps.summary.outputs.auto-change == 'yes' }}
         run: "true"
@@ -391,9 +531,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Outside the gate group: its writes only close the gate. A `summary` skipped by its fork `if:`
-  # or `defer` sits beside a refused or skipped `detect`, so this job never holds the App key for
-  # a fork. A head or base branch mismatch runs only the last two steps.
+  # Outside the gate group: its writes only close the gate. It skips beside a `summary` skipped by
+  # `publish` (the heads match), `defer` or a fork (`detect` skipped or refused), so it never holds
+  # the App key for a fork. A head or base branch mismatch runs only the last two steps.
   gate-hold:
     needs: [facts, detect, summary, retarget]
     if: ${{ !cancelled() && (needs.summary.result == 'cancelled' || needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && needs.facts.result == 'success' && needs.detect.result == 'success' && !(needs.facts.outputs.head-sha != '' && needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && needs.detect.outputs.base_ref == needs.facts.outputs.base-ref))) }}

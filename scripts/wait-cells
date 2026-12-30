@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Wait for this run's plan cells, or compare a download of their summaries with the plan.
+
+`wait-cells uploaded` ends when every planned cell's `cell-summary.<env>.<slug>` artifact is
+listed; `wait-cells ended` when every planned cell's job is listed once, `completed` with
+`success`. `wait-cells accept <from> <to>` renames the directory `<from>` to `<to>` when its cell
+summaries are the planned cells, each once; it makes no request.
+
+Exit 0 when that holds. Exit `STOPPED` with one `::notice::` naming the reason when it cannot, or
+cannot be told; `accept` then renames nothing. Exit 1 on a bad environment or command line.
+
+Env: `SHIPMATE_CELLS`, `detect`'s planned cells. The two waits also read `GH_TOKEN` (`actions:
+read`), `GITHUB_REPOSITORY` and `GITHUB_RUN_ID`. Only the run's first attempt is read.
+"""
+
+import itertools
+import os
+import re
+import sys
+
+from _shipmate import (
+    PLAN_CELL_KEYS,
+    PLAN_CELL_SKEW,
+    READ_ERRORS,
+    _load,
+    cell_names,
+    cell_summaries,
+    clock,
+    command_data,
+    exit_text,
+    gh_deadline,
+    is_run_id,
+    json_or_none,
+    kept_error_body,
+    one_line,
+    run,
+    run_annotated,
+    sleep,
+    stack_slug,
+)
+
+ag = _load("apply-gate")
+
+#: The exit code of a wait that gave up and of a refused download.
+STOPPED = 3
+ATTEMPT = 1
+#: Seconds a cell's job may stay without a runner.
+START_LIMIT = 45
+#: Seconds each wait may take, calls and sleeps included.
+UPLOAD_DEADLINE = 600
+END_DEADLINE = 120
+#: `uploaded` reads the jobs once in this many rounds, the first included.
+JOBS_EVERY = 4
+#: Failed reads of one list in a row that stop the wait.
+MAX_ERRORS = 5
+#: Requests the token must have left in the hour; the publishing after the wait needs them.
+REQUEST_FLOOR = 500
+READ_TIMEOUT = 15
+USAGE = "wait-cells uploaded | ended | accept <from> <to>"
+_STATUS_LINE = re.compile(r"HTTP/\S+ (\d{3})\b")
+
+
+def stop(reason):
+    """Print `reason` as one notice and exit `STOPPED`. Raised, because `run_annotated` drops a
+    return value."""
+    sys.stderr.write(f"::notice::{command_data(one_line(reason))}\n")
+    sys.stderr.flush()
+    raise SystemExit(STOPPED)
+
+
+def split_answer(raw):
+    """`(status, headers, body)` of `raw`, what `gh api -i` prints: the status as text, None when
+    `raw` starts with no status line, and the headers by lowercased name."""
+    head, _, body = raw.replace("\r\n", "\n").partition("\n\n")
+    status = _STATUS_LINE.match(head)
+    pairs = (line.partition(":") for line in head.split("\n")[1:])
+    return status and status[1], {k.strip().lower(): v.strip() for k, _, v in pairs}, body
+
+
+class Listing:
+    """One of the run's lists, read again and again. An unchanged list answers 304 to its last
+    ETag, which costs no request of the hourly limit."""
+
+    def __init__(self, path, field, row_keys):
+        self.path, self.field, self.row_keys = f"{path}?per_page=100", field, row_keys
+        self.etag = self.rows = None
+        self.reads = self.unchanged = self.errors = 0
+
+    def read(self):
+        """The list's rows, or None when this read failed. Stops the wait at `MAX_ERRORS` failed
+        reads in a row, and on any answer that leaves fewer than `REQUEST_FLOOR` requests."""
+        self.reads += 1
+        raw, failure = self._ask()
+        status, headers, body = split_answer(raw)
+        left = headers.get("x-ratelimit-remaining", "")
+        if left.isdecimal() and int(left) < REQUEST_FLOOR:
+            stop(f"only {left} API requests are left in this hour")
+        if status == "304" and self.rows is not None:
+            self.unchanged += 1
+            self.errors = 0
+            return self.rows
+        rows = None if failure or status != "200" else self._whole(body)
+        if rows is None:
+            return self._failed(failure or f"HTTP {status} with no complete list")
+        self.etag, self.rows, self.errors = headers.get("etag"), rows, 0
+        return rows
+
+    def _ask(self):
+        """`(what gh printed, None)`, or `(what a failed gh printed, the failure's text)`: gh
+        exits 1 on a 304 and leaves its headers on stdout."""
+        args = ["gh", "api", "-i", self.path]
+        if self.etag:
+            args += ["-H", f"If-None-Match: {self.etag}"]
+        try:
+            with kept_error_body():
+                return run(args, timeout=READ_TIMEOUT), None
+        except SystemExit as exc:
+            return getattr(exc, "body", ""), exit_text(exc)
+
+    def _whole(self, body):
+        """The rows of `body`, or None when it is not a list of the expected rows or its
+        `total_count` is another number: GitHub sends such an answer while a run is writing."""
+        data = json_or_none(body)
+        rows = data.get(self.field) if isinstance(data, dict) else None
+        if not isinstance(rows, list) or not all(map(self._row, rows)):
+            return None
+        total = data.get("total_count")
+        return rows if type(total) is int and total == len(rows) else None
+
+    def _row(self, row):
+        return isinstance(row, dict) and all(
+            type(row.get(key)) is kind for key, kind in self.row_keys.items()
+        )
+
+    def _failed(self, why):
+        self.errors += 1
+        if self.errors >= MAX_ERRORS:
+            stop(f"the run's {self.field} could not be read {self.errors} times in a row: {why}")
+
+
+def all_uploaded(rows, cells):
+    """Whether `rows`, the listed artifacts or None, hold every planned cell's summary. Stops when
+    a cell uploaded its error."""
+    names = {row["name"] for row in rows or []}
+    if errors := sorted(name for name in names if name.startswith("cell-error.")):
+        stop(f"a plan cell failed: {', '.join(errors)}")
+    return {f"cell-summary.{env}.{stack_slug(stack)}" for env, stack in cells} <= names
+
+
+def all_ended(rows, cells, start):
+    """Whether `rows`, the listed jobs or None, show every planned cell's one job ended with
+    `success`. Stops when that can no longer come true, or when a job has not started
+    `START_LIMIT` seconds after the `clock` reading `start`."""
+    if rows is None:
+        return False
+    jobs = {ag.plan_check_name(stack, env): [] for env, stack in cells}
+    for row in rows:
+        if row["run_attempt"] == ATTEMPT and row["name"] in jobs:
+            jobs[row["name"]].append(row)
+    _stop_on("is listed twice", [name for name, listed in jobs.items() if len(listed) > 1])
+    ended = {name for name, listed in jobs.items() if listed and listed[0]["status"] == "completed"}
+    good = {name for name in ended if jobs[name][0].get("conclusion") == "success"}
+    _stop_on("did not end with success", ended - good)
+    if clock() - start > START_LIMIT:
+        running = {
+            n for n, listed in jobs.items() if listed and listed[0]["status"] == "in_progress"
+        }
+        _stop_on(f"has not started after {START_LIMIT} s", set(jobs) - ended - running)
+    return good == set(jobs)
+
+
+def _stop_on(what, names):
+    if names:
+        stop("; ".join(f"{name} {what}" for name in sorted(names)))
+
+
+def wait(mode, cells):
+    unset = [k for k in ("GH_TOKEN", "GITHUB_REPOSITORY") if not os.environ.get(k)]
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    if unset or not is_run_id(run_id):
+        raise SystemExit(
+            f"::error::wait-cells needs {' and '.join(unset) or 'a numeric GITHUB_RUN_ID'}"
+        )
+    base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+    artifacts = Listing(f"{base}/artifacts", "artifacts", {"name": str})
+    jobs = Listing(
+        f"{base}/attempts/{ATTEMPT}/jobs", "jobs", {"name": str, "status": str, "run_attempt": int}
+    )
+    try:
+        _poll(mode, cells, artifacts, jobs)
+    finally:
+        for listing in (artifacts, jobs):
+            print(f"{listing.field}: {listing.reads} reads, {listing.unchanged} unchanged (304)")
+
+
+def _poll(mode, cells, artifacts, jobs):
+    limit = UPLOAD_DEADLINE if mode == "uploaded" else END_DEADLINE
+    start = clock()
+    with gh_deadline(limit):
+        for rounds in itertools.count():
+            if mode == "uploaded" and all_uploaded(artifacts.read(), cells):
+                return
+            if mode == "ended" or rounds % JOBS_EVERY == 0:
+                ended = all_ended(jobs.read(), cells, start)
+                if mode == "ended" and ended:
+                    return
+            waited = clock() - start
+            pause = max(1, waited / 60)
+            if waited + pause >= limit:
+                stop(f"the plan cells have not all {mode} within {limit} s")
+            sleep(pause)
+
+
+def accept(source, target, cells):
+    """Rename `source` to `target`, which must not exist, when the cell summaries under `source`
+    are `cells`, each once. The summaries come from jobs that ran pull-request code, so any that
+    cannot be read stops it."""
+    if os.path.lexists(target):
+        stop(f"{target} already exists")
+    try:
+        found = sorted(
+            (cell["environment"], cell["stack"])
+            for _, cell in cell_summaries(source, PLAN_CELL_KEYS, PLAN_CELL_SKEW)
+        )
+    except (*READ_ERRORS, OSError, RecursionError) as exc:
+        stop(f"a cell summary under {source} cannot be read: {exit_text(exc)}")
+    if found != sorted(cells):
+        stop(f"{source} holds {len(found)} cell summaries, not the {len(cells)} planned, each once")
+    os.rename(source, target)
+
+
+def main(argv=()):
+    argv = list(argv)
+    if argv not in (["uploaded"], ["ended"]) and (len(argv) != 3 or argv[0] != "accept"):
+        raise SystemExit(f"::error::usage: {USAGE}")
+    named = cell_names(os.environ.get("SHIPMATE_CELLS", ""))
+    # No cells would end every wait at once.
+    if not named:
+        raise SystemExit("::error::SHIPMATE_CELLS must be a non-empty JSON list of planned cells")
+    cells = {(cell["environment"], cell["stack"]) for cell in named}
+    if argv[0] == "accept":
+        accept(*argv[1:], cells)
+    else:
+        wait(argv[0], cells)
+
+
+if __name__ == "__main__":
+    run_annotated(main, sys.argv[1:])

@@ -63,8 +63,8 @@ auto-generated check-run, whose name is the job's `name:` (`<env> / <stack>`),
 and GitHub names a called workflow's check runs `<caller job> / <callee job>`.
 The consumer's one job is `shipmate`, calling engine `entry.yml`, whose `plan`
 job calls `plan.yml`, so the check is `shipmate / plan / <env> / <stack>`; the
-same rule makes the engine plan workflow's summary job report as
-`shipmate / plan / summary`.
+same rule makes the two jobs of the engine plan workflow that publish a plan
+report as `shipmate / plan / publish` and `shipmate / plan / summary`.
 
 That job id is a contract element a consumer must match, with no `name:` other
 than `name: shipmate`, under which the job still displays as `shipmate`.
@@ -108,8 +108,8 @@ a ruleset or branch protection rule requires `shipmate / gate` ([`docs/concepts.
 
 `shipmate / gate` is the only required check — it is matched by exact string
 in a repository ruleset. The engine plan workflow's own jobs include
-`shipmate / plan / facts`, `shipmate / plan / detect` and
-`shipmate / plan / summary` (§Post-plan topology). A job's check run is always
+`shipmate / plan / facts`, `shipmate / plan / detect`,
+`shipmate / plan / publish` and `shipmate / plan / summary` (§Post-plan topology). A job's check run is always
 created by the GitHub Actions app, so its name cannot say which tool produced
 it; its leading `shipmate` segment does, and every check or job name the engine
 matches on starts `shipmate / `. These are not required
@@ -169,7 +169,7 @@ queue for the head, and turns this run's publish hold `failure` when `summary`
 ended `failure`. It is completed to success by whichever of these happens
 first, one at a time per head (§Comment-ops, "The aggregate gate"):
 
-- the plan run's own `summary`, right after it writes `pending`, when it
+- the plan run's own `publish` or `summary`, right after it writes `pending`, when it
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env>
   / <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
@@ -762,7 +762,7 @@ the head (§Plan comment).
   itself, that exists purely to scope the App private key to the
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
   It appears only inside the engine's reusable workflows — `plan.yml`'s
-  `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
+  `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `publish`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `report` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
   and `complete`, `cell.yml`'s `save`), and
@@ -1222,9 +1222,9 @@ environments:
   `<env>-plan`, `<env>-apply` or shared `<env>` Environment are never read: the
   jobs that bind one do not read the file: their `setup` installs the `tools`
   versions their detect job resolved, so no reference resolves there. Of the jobs that resolve
-  references, comment-ops and the plan `summary` and `defer-auto` jobs are the
-  three that bind `shipmate-engine`, so a variable of the same name on that
-  Environment shadows the repository value in those three jobs, and nowhere
+  references, comment-ops and the plan `publish`, `summary` and `defer-auto` jobs are the
+  four that bind `shipmate-engine`, so a variable of the same name on that
+  Environment shadows the repository value in those four jobs, and nowhere
   else.
 - **Values.** A resolved value is always a string. `split`, `apply_mode`,
   `review`, `max_parallel`, `command_hints` and `tools` accept no reference: one refuses before it
@@ -1973,7 +1973,7 @@ warns.
 
 A dispatch from a comment carries the comment's id as `comment_id`, and a
 commented `plan` or `apply` run claims its comment. An autoplan, a
-comment-less plan (the plan `summary`'s replan, the post-merge run's re-plan of
+comment-less plan (a plan run's replan of a moved head, the post-merge run's re-plan of
 open pull requests, the drift `report` job's re-plan of a drift pull request)
 and an `auto` run carry no comment: the claim is skipped and
 the run proceeds. `apply.yml` refuses a run without `auto` that carries no
@@ -2039,8 +2039,8 @@ re-run that run, not both. A re-run of an apply run applies no cell either way
 Every dispatching verb dispatches the same file,
 `.github/workflows/shipmate.yml`, and the `verb` input in the dispatch body
 selects `entry.yml`'s job: `plan` → its `plan` job, `apply` → its `apply` job, `unlock` → its `unlock`
-job. A fourth verb, `auto` → its `auto` job, is sent only by a plan run (its `summary`
-or `defer-auto` job) through `actions/auto-dispatch` after an autoplan
+job. A fourth verb, `auto` → its `auto` job, is sent only by a plan run (its `publish`,
+`summary` or `defer-auto` job) through `actions/auto-dispatch` after an autoplan
 (§`apply_mode: auto`); no comment sends it, and
 `actions/dispatch` refuses it. That file carries four triggers; `workflow_dispatch` is the one a
 commented verb reaches, and the other three (`pull_request_target`,
@@ -2070,7 +2070,7 @@ run looked for the same way at once:
   `unlock` no pull request and this ref. A comment-less plan's title carries no
   comment id and is shared by every comment-less plan of the pull request, so
   its run must also be created at or after five seconds before the first
-  attempt, and two of the plan `summary`'s replan, the post-merge run's re-plan
+  attempt, and two of a plan run's replan of a moved head, the post-merge run's re-plan
   and the drift `report` job's re-plan landing in one window stop each other's
   retries; either plans the head.
   Without the App's slug no run can be told to be this dispatch's, so the
@@ -2171,7 +2171,7 @@ dispatched run has the same shape, but its footer links that run and names it:
 
 - `[plan run]` or `[apply run]`: the claim's not-started reply and the outcome
   reply;
-- `[plan run]`: the auto apply replies an autoplan's `summary` posts;
+- `[plan run]`: the auto apply replies an autoplan's `publish` or `summary` posts;
 - `[apply run]`: the apply queue's notice;
 - `[unlock run]`: the unlock result reply.
 
@@ -2262,8 +2262,9 @@ plenty.
 
 The plan comment carries no doctor findings; the plan body carries only their
 count (see §Plan comment). Instead,
-`actions/summary` runs `scripts/doctor` on every plan run and emits its
-findings as workflow-command annotations, verbatim:
+`actions/plan-doctor` runs `scripts/doctor` on every plan run and emits its
+findings as workflow-command annotations, verbatim, a second time when `publish`
+stopped after it ran doctor (§Post-plan topology):
 
 - `::warning title=shipmate doctor::<text>` for a misconfiguration,
 - `::notice title=shipmate doctor::<text>` for an informational finding.
@@ -2871,7 +2872,7 @@ workflow-run boundary:
   changed cell's check was created with stays on it (§Apply check lifecycle).
 - **The aggregate gate** (`shipmate / gate`) — read and written only by
   `scripts/gate-status`, under an App token; its writers are `actions/summary`
-  in `plan.yml`'s `summary` job (the plan run's gate) and `actions/gate-refresh`
+  in `plan.yml`'s `publish` and `summary` jobs (the plan run's gate) and `actions/gate-refresh`
   in three jobs: `apply-run.yml`'s `summary` (an apply's refresh), and
   `plan.yml`'s `retarget` (the publish hold of a base-change run) and
   `gate-hold` (a hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
@@ -2888,16 +2889,18 @@ workflow-run boundary:
   from another identity, such as a workflow `GITHUB_TOKEN` or a personal access
   token, neither holds the gate nor hides a hold, and the gate ruleset's
   `integration_id` pin keeps it from satisfying the required check
-  (`docs/branch-protection.md`). The plan and apply `summary` jobs and
-  `plan.yml`'s `retarget` job run in one job-level concurrency group,
+  (`docs/branch-protection.md`). The plan `publish`, the plan and apply `summary` and
+  `plan.yml`'s `retarget` jobs run in one job-level concurrency group,
   `shipmate-gate-<head sha>` with `cancel-in-progress: false` and `queue: max`,
   shared across runs and called workflows, so one of them at a time reads and
-  writes a head's gate. The post-merge run writes no gate. The group holds one running writer and
+  writes a head's gate. `publish` holds the group while it waits for the plan cells
+  (§Post-plan topology). The post-merge run writes no gate. The group holds one running writer and
   up to 100 pending ones. GitHub starts pending writers first in, first out by
   the time each began waiting, and does not guarantee that order. A later
-  writer does not cancel a pending one. A `summary` can end `cancelled`, for
-  example at a full gate-writer queue for the head. What a cancelled `summary`
-  costs:
+  writer does not cancel a pending one. One of these jobs can end `cancelled`, for
+  example at a full gate-writer queue for the head. What that costs:
+  - a plan `publish` cancelled while its run was not: `summary` publishes the
+    plan and starts no `auto` apply (§`apply_mode: auto`, Dispatch);
   - a plan `summary` cancelled while its run was not: its run publishes nothing
     more, and `gate-hold` writes a hold naming the recovery, `shipmate plan`.
     `gate-hold` writes outside the group, since a hold only closes the gate,
@@ -2909,7 +2912,7 @@ workflow-run boundary:
   - an apply `summary`: unless a one-cell run's `save` posted it, the run posts
     no apply comment, so its results and its waiting cells show only in the run
     itself. The head's gate keeps its last
-    write until its next writer: a plan `summary` writes the gate from its plan;
+    write until its next writer: a plan run writes the gate from its plan;
     an apply `summary` refreshes it, which greens it once every apply check is
     done and otherwise leaves it as it is, and fails the run over a hold. It also
     fails the run, writing nothing, when it cannot read the head's App check runs
@@ -2938,7 +2941,7 @@ workflow-run boundary:
     group: the merged pull request keeps the cell locks that run owed, and the
     reply may not have posted; re-run the post-merge run's failed jobs.
 
-  Plan runs of one head can write out of order. An older run's `summary` that
+  Plan runs of one head can write out of order. An older run that
   writes after a newer run of the head published apply checks or a hold writes
   nothing: its hold step's `refuse-newer` and `pending-checks` refuse, whatever
   its own cell count. An older run with cells that writes after a newer
@@ -3111,7 +3114,7 @@ call that fails itself adds its own error after gh's.
 | post-merge run | `post-merge.yml` `summary` | Deletes every lock the merged pull request holds whose cell has no pending apply check, whether or not `detect` refused. A cell the merge left unapplied keeps its lock through its open check. A check listing that fails as on merge keeps every lock and refuses |
 | close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read, a merged head that is not a commit SHA included, refuses and deletes none, and so does a merged head's check listing that fails as on merge |
 | `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read (on a drift pull request, when a holder is stacked or open, or its state cannot be read), or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
-| plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When `#<n>` is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to `<default branch>` and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone. On a drift pull request no holder gets a `could not tell` line; an open one that is not stacked gets a line saying to leave its cells until it merges or closes (§Plan comment) |
+| plan | `plan.yml` `publish` or `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When `#<n>` is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to `<default branch>` and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone. On a drift pull request no holder gets a `could not tell` line; an open one that is not stacked gets a line saying to leave its cells until it merges or closes (§Plan comment) |
 
 **Acquisition.** The lock step acquires. In an apply run of more than one lane it
 is `apply-run.yml`'s `lock` job. A run of one lane skips `lock`: the `entry` of
@@ -3298,8 +3301,8 @@ a drift pull request only a holder whose state cannot be read warns, and the
 comment offers no eviction where it holds a changed cell.
 
 **Permissions.** `apply-run.yml`'s `detect` and each apply cell
-read locks with their `GITHUB_TOKEN` at `contents: read`. `plan.yml`'s `summary`
-reads them, each holder's pull request (once per distinct holder) and the
+read locks with their `GITHUB_TOKEN` at `contents: read`. `plan.yml`'s `publish`
+or `summary` reads them, each holder's pull request (once per distinct holder) and the
 listings its walk needs (up to 20 pages per holder in every plan summary, each
 read once with no retry, and a page read for one holder is not read again
 for another), with the App token it already mints; `--evict` reads
@@ -3325,7 +3328,8 @@ must also hold `review: false` (§Refusals): an
 bare and a targeted `shipmate apply` reach an `auto` environment as they reach a
 `bare` one.
 
-**Dispatch.** After it writes the gate, a plan run's `summary` job dispatches
+**Dispatch.** After it writes the gate, the job that publishes the plan (`publish`
+or `summary`, §Post-plan topology) dispatches
 `.github/workflows/shipmate.yml` with exactly `{verb: "auto", ref: <head sha>,
 pr_number: <n>}` when all of these hold:
 
@@ -3357,13 +3361,22 @@ pr_number: <n>}` when all of these hold:
   decides the `auto` apply of this run's plan when it defers to it (Deferred
   dispatch, below). A newer run logs `autoplan run <id> of <head> is newer than
   this run; no auto apply started; comment shipmate apply to apply`. A listing
-  that holds no run as new as this one lags it and dispatches with the warning
-  `autoplan run <id> of <head> is not listed yet; dispatching the auto apply,
-  whose own provenance check refuses if this run is not the newest`; a failed or
+  that holds no run as new as this one lags it, and this run counts as the newest,
+  with the warning `autoplan run <id> of <head> is not listed yet; this run is
+  treated as the newest, and the auto apply's own provenance check refuses if it
+  is not`; a failed or
   malformed listing dispatches nothing, warns, and posts one reply, ``🔴 failed:
   auto apply not started: the autoplan runs of this head could not be read;
-  comment `shipmate apply` ``. An autoplan created after this read still makes
-  the `auto` run refuse.
+  comment `shipmate apply` ``, or the reply of the next condition when that one
+  does not hold. An autoplan created after this read still makes
+  the `auto` run refuse;
+- in `summary`, `publish` cannot have started the `auto` apply: it was skipped,
+  or it stopped before it wrote the plan comment. When every other condition
+  holds, or the autoplan runs could not be read, but `publish` was lost, cancelled or failed later, `summary` dispatches
+  nothing and posts one reply, ``🔴 failed: an auto apply may have started: the
+  job that publishes this plan early ended before it could tell; check the
+  Actions tab for an apply run of this pull request before commenting
+  `shipmate apply` ``.
 
 **Deferred dispatch.** When a ready-for-review run defers to the push run's
 published plan (§Post-plan topology, `defer`), its `defer-auto` job sends the
@@ -3371,9 +3384,9 @@ same body for that plan when all of these hold:
 
 - the run is the first attempt of a `pull_request_target` `ready_for_review`
   run of a pull request that is not a draft and not from a fork, its `defer`
-  named the earlier plan run, and that plan's `summary` did not record that no
+  named the earlier plan run, and that run did not record that no
   `auto` cell changed (§Post-plan topology, `summary`). On a branch whose name
-  starts `shipmate/drift/`, that `summary` recorded that one did;
+  starts `shipmate/drift/`, that run recorded that one did;
 - the head's newest `shipmate / gate` is `pending`, names that plan run, and is
   not that run's publish hold;
 - a queued apply check of that plan run that is no behind record and names the
@@ -3933,14 +3946,14 @@ display as their job id; a drift file's `drift` job carries `name: sweep`.
 GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
 only a consumer job displayed as `shipmate` produces
 `shipmate / plan / <env> / <stack>` plan cells and the
-`shipmate / plan / summary`, `shipmate / plan / facts` and
-`shipmate / plan / detect` names beside them. Each cell line's `plan` link
+`shipmate / plan / publish`, `shipmate / plan / summary`,
+`shipmate / plan / facts` and `shipmate / plan / detect` names beside them. Each cell line's `plan` link
 resolves by that exact name, and the engine's readers of a run's jobs select by
 it. A job displayed as anything else names every engine job outside
 `shipmate / `: the readers that decide whether that run planned or deferred
 refuse as cannot-tell: an `auto` apply's `detect` and cells refuse, the plan
 run's auto apply decision and a ready-for-review run's `defer-auto` dispatch no
-auto apply, its `defer` plans the head itself, and the summary's check of a
+auto apply, its `defer` plans the head itself, and a plan run's check of a
 moved head dispatches no plan; a dispatched plan's check mirror and the
 `shipmate / plan run` check's recheck of the summary job match no job, and
 every `plan` link falls back to the workflow-run page. `shipmate doctor` reports a
@@ -4005,8 +4018,8 @@ itself, for apply exactly as for plan.
 **What each event does to the gate and the plan comment.**
 
 - A push, open or reopen (`pull_request_target` `synchronize`, `opened`,
-  `reopened`) of a pull request that is not a draft plans the head: `summary`
-  writes the `shipmate / gate` status, and the apply checks and plan comment
+  `reopened`) of a pull request that is not a draft plans the head: `publish`
+  or `summary` writes the `shipmate / gate` status, and the apply checks and plan comment
   §Plan comment calls for. Only a first-attempt push, open, reopen or base-change run cancels the plan run in
   flight. Every re-run of a plan run, a ready run and a dispatched
   `shipmate plan` wait in `plan-<pr>`, and a later arrival replaces a waiting
@@ -4036,17 +4049,17 @@ itself, for apply exactly as for plan.
 
 A failed `detect` or `plan` still produces a red gate with an explanation:
 `summary` does not require either to have succeeded. A failed `facts` on an
-autoplan writes no gate: `summary` and `gate-hold` are skipped, and a
+autoplan writes no gate: `publish`, `summary` and `gate-hold` are skipped, and a
 head that carries no `shipmate / gate` cannot merge until a re-plan writes one.
 
-`facts` decides what `summary` publishes; `detect` reads the same facts itself,
+`facts` decides what `publish` and `summary` publish; `detect` reads the same facts itself,
 and a `detect` that succeeded on a head or base branch other than `facts`'
 publishes nothing. The base is compared by branch name, not commit: a push to
 the base branch between the two reads still publishes. On a dispatched run both
 read the pull request from the API, so they disagree when the head moved or the
 pull request was retargeted between the two reads, or when a re-run of failed
 jobs re-ran `facts` beside a `detect` carried from an earlier head or base
-branch. Then no cell plans, `summary` is skipped, no gate is written,
+branch. Then no cell plans, `publish` and `summary` are skipped, no gate is written,
 `gate-hold` logs the notice `this run planned nothing: detect read head <sha>
 on base branch <branch>, facts read head <sha> on base branch <branch>; comment
 shipmate plan to plan the pull request as it is now`, the run's
@@ -4055,8 +4068,8 @@ plan gets the ended reply (§Outcome reply). A push that moved the head plans
 it; otherwise comment `shipmate plan`.
 
 **Drafts.** On a pull-request event whose payload says draft, the `draft` job
-reads the pull request once more and takes its `draft`, and `detect` and
-`summary` follow that answer, so a pull request marked ready in the seconds
+reads the pull request once more and takes its `draft`, and `detect`, `publish`
+and `summary` follow that answer, so a pull request marked ready in the seconds
 after a push plans that push's head, and the ready-for-review run that follows
 plans nothing (`defer`). A failed read, or a `draft` that is not a boolean,
 fails `shipmate / plan / draft` with an error naming the cause; `detect` is
@@ -4082,9 +4095,9 @@ writes nothing. The plan comment is left as it is.
 - **`facts`** — resolves the pull request's facts from the event payload,
   reading the pull request through the API only for a dispatched run. Its
   refusals, each with an error naming the cause, include a pull request whose
-  facts it cannot read, one from a deleted fork, and one that is not open. Its facts decide what `summary` publishes.
+  facts it cannot read, one from a deleted fork, and one that is not open. Its facts decide what `publish` and `summary` publish.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
-  request's `draft` once more; `detect` and `summary` follow its answer
+  request's `draft` once more; `detect`, `publish` and `summary` follow its answer
   (Drafts, above).
 - **`retarget`** (the first attempt of a base-change run of a pull request that
   is not a draft and whose head repository id is this repository's) — writes
@@ -4107,9 +4120,9 @@ writes nothing. The plan comment is left as it is.
   planned and published this head while the ready click waited, this run plans
   nothing and posts no plan comment: `shipmate / plan / defer` succeeds with the notice `plan
   run <id> planned and published <sha> (auto environment changed: <state>); this
-  ready-for-review run plans nothing`, and `progress`, `detect`, `plan`, `summary`,
-  `gate-hold` and `outcome` are skipped. `<state>` is what that run's
-  `summary` published: `yes` or `no` when exactly one of its two steps
+  ready-for-review run plans nothing`, and `progress`, `detect`, `plan`, `publish`, `summary`,
+  `gate-hold` and `outcome` are skipped. `<state>` is what that run
+  published (`summary`, below): `yes` or `no` when exactly one of its two steps
   succeeded, `unread` for any other shape.
   That run's plan comment, apply checks and gate stand, and `defer-auto` decides
   its `auto` apply unless `<state>` is `no`, or, on a branch whose name starts
@@ -4133,16 +4146,60 @@ writes nothing. The plan comment is left as it is.
 - **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
   the pull request's head commit, only when `detect` resolved the head and base
   branch `facts` did.
-- **`summary`** — writes the `shipmate / gate` status, and the pending
+- **`publish`** — starts beside the plan cells and publishes a good plan as soon
+  as the last cell ended: it writes what `summary` (below) writes, and
+  `shipmate / plan / summary` then shows as skipped. Any other plan is
+  `summary`'s, which starts once the cells and `publish` ended.
+
+  `publish` runs only when all of these hold, and is skipped otherwise:
+  - the run is the first attempt of a pull-request event's run (no
+    `shipmate plan` run), on a head in this repository, and not of a drift pull
+    request;
+  - `detect` succeeded, on the head and base branch `facts` resolved, with a cell
+    to plan;
+  - the plan has fewer than 20 cells, and no more than `max_parallel`;
+  - `runs_on` is `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`,
+    `ubuntu-26.04` or `ubuntu-26.04-arm`. On a self-hosted runner under one of
+    these names the job ends green after its first step was skipped, and
+    `summary` publishes.
+
+  It waits at most 10 minutes for every cell's summary, then writes the publish
+  hold (§Plan comment), then waits at most 2 minutes for every cell's job to end
+  `success`. Before that it writes nothing on the head but the hold. It stops, with a notice
+  naming the reason, when:
+  - a cell failed or was cancelled, or its job is listed twice;
+  - a cell's job has not started 45 seconds after the wait began;
+  - the downloaded cell summaries are not one for each planned cell, twice in a
+    row, or the gate would be held;
+  - the run's artifacts or jobs could not be read five times in a row, or fewer
+    than 500 API requests are left in the hour;
+  - a wait reached its limit;
+  - it could not read or build what it needs to publish (an error, not a notice).
+
+  A stop fails neither the job nor the run: `summary` publishes. It does so too when
+  `publish` failed part way, was cancelled at a full gate-writer queue, reached its
+  20-minute `timeout-minutes` or lost its runner, which GitHub can take about 45
+  minutes to end; after these it starts no `auto` apply unless `publish` stopped
+  before it wrote the plan comment (§`apply_mode: auto`, Dispatch).
+
+  `publish` holds the head's `shipmate-gate-<head sha>` group from its start, so
+  an apply run's `summary` on the same commit, with its gate refresh and result
+  comment, waits until `publish` ends. The two waits are at most 12 minutes of that; the
+  downloads and the publishing come on top. A one-cell apply's `save` posts its
+  result comment without that wait, but only on a successful first attempt with
+  complete evidence (§Apply result comment, "Who posts"). A run cancelled after `publish` wrote the hold leaves it
+  `pending`: comment `shipmate plan` or push.
+- **`summary`** — publishes every plan `publish` did not: writes the `shipmate / gate` status, and the pending
   `shipmate / apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
   mirrored checks and the plan comment when no cell was planned
   (`⚪ nothing planned`, or a `⏪ nothing planned` verdict when a cell is behind
   the base). Its fork clause skips it for a fork's head: the head repository
   `facts` resolved must equal the running repository, an empty value refuses,
   and no trigger, `on-demand` included, rescues a fork's run. It is also skipped
+  when `publish` published the plan in the same attempt,
   after `defer` named an earlier run, and when `detect` succeeded on a head or
-  base branch other than the one `facts` resolved. Two steps after it, shown
-  on the run page, publish whether the plan changed an `auto` environment by which
+  base branch other than the one `facts` resolved. Two steps at the end of the job that
+  published, shown on the run page, publish whether the plan changed an `auto` environment by which
   one succeeds: `An auto environment changed` when a changed cell is in an
   `apply_mode: auto` environment of the default branch's table, `No auto environment
   changed` when none is. Both skip when `detect` gave no readable list of that
@@ -4168,7 +4225,7 @@ writes nothing. The plan comment is left as it is.
   - each of its jobs ended `success`, `skipped` or `failure`, so a cancelled or
     timed-out autoplan is not re-run;
   - a plan cell this run also planned failed in it, and every failed job is such
-    a cell or `shipmate / plan / summary`;
+    a cell, `shipmate / plan / publish` or `shipmate / plan / summary`;
   - none of its failed cells uploaded its plan or cell summary;
   - it ran the same engine `plan.yml` commit as this run.
 
@@ -4201,7 +4258,8 @@ writes nothing. The plan comment is left as it is.
   newest gate is anything else. When `summary` was skipped on that mismatch, it
   writes no gate and logs the notice naming both heads and base branches. It runs
   outside the `shipmate-gate-<head sha>` group, since its writes only close the
-  gate. A `summary` skipped by its fork clause or after `defer` sits beside a
+  gate. It is skipped beside a `summary` that `publish` made unnecessary. A `summary`
+  skipped by its fork clause or after `defer` sits beside a
   refused or skipped `detect`, so `gate-hold` never runs for a fork's head.
 - **`outcome`** — posts the outcome reply when a `shipmate plan` run ends
   without writing its plan comment (§Outcome reply).
@@ -5026,11 +5084,12 @@ verbatim:
 - `plan.txt` — the `tofu show -no-color` rendering of the reviewed plan; its
   digest is what an apply compares (§Apply-match fingerprint).
 
-`plan-cell` (writer) and `summary` (reader) are pinned by the same SHA in the
+`plan-cell` (writer) and `actions/summary` (reader) are pinned by the same SHA in the
 consumer's `shipmate.yml`, on its `entry.yml` reference. The summary fails loud
 on a `cell.json` missing schema keys.
 
-The `summary` job's publish hold step first reads the pull request's head.
+The publish hold step of the job that publishes (`publish` or `summary`,
+§Post-plan topology) first reads the pull request's head.
 When the pull request has
 moved past the head this run planned, the run writes nothing on that head (no
 comment, apply check or gate), with the notice
@@ -5125,7 +5184,7 @@ for the cell, is then re-applied by no run. The next plan of the pull request
 ones included, and finds the cell behind. The drift sweep reports the reverted
 state.
 
-Before it publishes the first apply check, the `summary` job writes the gate
+Before it publishes the first apply check, the publishing job writes the gate
 `pending` with its publish hold, `Plan run <id> holds this while it publishes;
 if that run has ended, re-plan (comment shipmate plan or push)`, so a job that
 dies with only some checks published leaves a hold that no refresh greens. The
@@ -5133,7 +5192,8 @@ job writes a `failure` hold instead, reading `re-plan this pull request (comment
 shipmate plan or push): its plan run ended before writing a final gate`, when
 it cannot read or build what it needs to publish the apply checks, whether or
 not it downloaded a cell summary: a failed download leaves none over planned
-cells. The apply checks
+cells. `publish` writes its publish hold in that case and stops, and `summary`
+tries again. The apply checks
 publish after the plan comment is written, so a plan comment that could
 not be listed or written ends the job with no apply check published, and a
 `shipmate apply` refuses as it does over a partial plan. A summary job
@@ -5155,22 +5215,22 @@ the commit it is on, where a ruleset requires the gate, and no refresh greens
 either.
 
 The job publishes only the apply checks its own run has not published yet. A
-re-run of the summary job therefore leaves alone a check an apply has
-completed, or is completing, since. It refuses before writing anything when a
+`summary` that is re-run, or that runs after a `publish` that failed part way,
+therefore leaves alone a check an apply has completed, or is completing, since. It refuses before writing anything when a
 newer plan run of the same
 head holds the gate with a hold or its publish hold (`plan run <id> holds the
 gate of <sha> and is newer than this run`) or published apply checks there (`plan run <id>, newer than this run
 (<id>), published apply checks on this head`), so an older run never overwrites
-a newer run's gate or checks. That refusal is a notice, and the `summary` job
+a newer run's gate or checks. That refusal is a notice, and the job
 ends green and runs none of its later steps. For a cancelled autoplan,
 "Re-run failed jobs" re-runs every failed or cancelled job, so it clears the
 checks only when none of them had already uploaded its plan; a full re-run
 (`gh run rerun <id>`) fails every cell that already uploaded its plan,
 successful ones included, because the artifact names carry no attempt and the
 upload does not overwrite. A re-run waits in `plan-<pr>` for the plan run in
-flight (§Post-plan topology). The `summary` job's apply-check publish and its
-final gate write each read the statuses again and refuse, writing nothing and
-failing the job, when a newer run of the same head holds the gate by then; a
+flight (§Post-plan topology). The apply-check publish and the
+final gate write each read the statuses again and refuse, writing nothing and failing the step, when a newer run of the same head
+holds the gate by then; a
 failed read writes nothing either, so the publish hold stands. A final write
 whose first attempt landed although it reported a failure stays written. A write
 that GitHub's secondary rate limit refuses is retried
@@ -5185,7 +5245,7 @@ held: it stays held until a new plan run rewrites it.
 
 A run with incomplete evidence publishes no apply check at all, changed or not:
 a `detect` or plan job that did not succeed (a plan job `skipped` while cells
-were planned included); cell summaries that do not match the planned count; or
+were planned included); cell summaries that are not one for each planned cell; or
 cell summaries the run did not count, which holds the gate with `the cell
 summaries were not counted, so this run's evidence is unknown; re-plan before
 merging`. The gate holds every such run except one whose plan job was
@@ -5766,7 +5826,7 @@ record names another pull request than the dispatch, or none, and the remedy is
 a re-plan on that pull request. The post-merge run does not compare it.
 
 A third record binds the plan *text* to the plan that executes. The trusted
-`summary` job takes `sha256` over the **whole** `plan.txt` it downloaded —
+job that publishes the plan, `publish` or `summary`, takes `sha256` over the **whole** `plan.txt` it downloaded —
 computed there, never copied from the cell — and writes it as the record's
 `plan_sha256` field, on the queued and the neutral check alike. The comment
 embeds a capped excerpt of that file, about its first 60 000 characters with
@@ -5792,8 +5852,8 @@ VERSIONS changed since the plan. Nothing was applied. Re-plan (comment shipmate
 plan or push), or after the merge open a new pull request touching the stack."
 
 The record's `cells` field binds each apply check to the rest of its plan run:
-the number of cells that run planned plus its behind cells. The summary job
-publishes its apply checks one at a time, so a job that fails partway leaves a
+the number of cells that run planned plus its behind cells. A plan run
+publishes its apply checks one at a time, so one that fails partway leaves a
 run with fewer apply checks than cells. A "Re-run all jobs" attempt of the same
 run that plans a different cell set adds checks beside the first attempt's, so
 the run has more checks than one count, or records that disagree on it. Either

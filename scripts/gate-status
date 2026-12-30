@@ -398,7 +398,7 @@ def _end(sha, description):
 
 def _post(sha, state, description):
     _require_slug()
-    # The summary writes after `refuse-newer`; a retried write re-runs it first.
+    # A plan writes its gate after `refuse-newer`; a retried write re-runs it first.
     post(sha, state, description, lambda: _refuse_newer(sha))
 
 
@@ -575,17 +575,32 @@ def _published_gate(sha):
         raise SystemExit(f"a statuses row of {sha} has no {exc}") from None
 
 
-def _summary_completed(run_id, jobs):
-    """The `completed_at` of run `run_id`'s one `shipmate / plan / summary` job, `completed`
-    `success`."""
-    summaries = [j for j in jobs if j.get("name") == ag.CALLER_PREFIX + "summary"]
-    shape = [(j.get("status"), j.get("conclusion")) for j in summaries]
-    if shape != [("completed", "success")]:
-        raise SystemExit(one_line(f"autoplan run {run_id} succeeded with summary jobs {shape}"))
-    done = summaries[0].get("completed_at")
+def _publisher(run_id, jobs):
+    """The job of successful run `run_id` that published: its one `shipmate / plan / summary` when
+    that ended `success`, or, beside a `skipped` one, its one `shipmate / plan / publish` that did.
+    Any other shape, or a chosen job without a readable `completed_at`, exits 1. `summary` is read
+    first: a `publish` that stopped early also ends `success`, and `summary` then published."""
+    found = {
+        name: [j for j in jobs if j.get("name") == ag.CALLER_PREFIX + name]
+        for name in ("summary", "publish")
+    }
+    shape = {n: [(j.get("status"), j.get("conclusion")) for j in js] for n, js in found.items()}
+    good = [("completed", "success")]
+    if shape["summary"] == good:
+        name = "summary"
+    elif shape["summary"] == [("completed", "skipped")] and shape["publish"] == good:
+        name = "publish"
+    else:
+        raise SystemExit(
+            one_line(
+                f"autoplan run {run_id} succeeded with summary jobs {shape['summary']} and "
+                f"publish jobs {shape['publish']}"
+            )
+        )
+    done = found[name][0].get("completed_at")
     if not isinstance(done, str) or not _CREATED_AT.fullmatch(done):
-        raise SystemExit(one_line(f"autoplan run {run_id}'s summary completed at {done!r}"))
-    return done
+        raise SystemExit(one_line(f"autoplan run {run_id}'s {name} completed at {done!r}"))
+    return found[name][0]
 
 
 def _created_at(run_id):
@@ -637,19 +652,18 @@ def _names(lines, sha, run_id):
     return len(lines) > 3 and re.search(tail, lines[3]) is not None
 
 
-#: The `shipmate / plan / summary` job steps of `plan.yml` whose conclusions publish whether the
-#: plan changed an auto environment.
+#: The steps of `plan.yml`'s `publish` and `summary` jobs whose conclusions publish whether the plan
+#: changed an auto environment.
 AUTO_STEP_YES = "An auto environment changed"
 AUTO_STEP_NO = "No auto environment changed"
 
 
-def _auto_state(jobs):
-    """`yes` when the one `shipmate / plan / summary` job of `jobs` lists `AUTO_STEP_YES` once with
+def _auto_state(job):
+    """`yes` when `job`, the job that published (`_publisher`), lists `AUTO_STEP_YES` once with
     conclusion `success` and `AUTO_STEP_NO` at most once and not `success`, `no` the other way
     round, else `unread`: every other shape (neither step, both `success`, `steps` missing, a
     name listed twice) reads `unread`."""
-    summary = next(j for j in jobs if j.get("name") == ag.CALLER_PREFIX + "summary")
-    steps = summary.get("steps")
+    steps = job.get("steps")
     if not isinstance(steps, list):
         return "unread"
     yes, no = (
@@ -664,7 +678,7 @@ def _auto_state(jobs):
 
 
 def _published(sha, pr):
-    """Print run `G` and `_auto_state` of its jobs when every rule holds, else nothing:
+    """Print run `G` and `_auto_state` of its publishing job when every rule holds, else nothing:
 
     1. The newest App gate on `sha` (`newest_gate`) is `pending` or `success` and names
        run `G`, and is no hold (`is_hold`). A hold is a publish in progress or a plan that ended
@@ -672,20 +686,20 @@ def _published(sha, pr):
     2. `G` is not this run (`GITHUB_RUN_ID`): a re-run of a run that planned plans again.
     3. `G` is one of `sha`'s autoplan runs, listed `completed` with conclusion `success`.
     4. `G`'s jobs, every one at the listed run attempt, are `planned` (`apply-gate.planned`)
-       and hold one `shipmate / plan / summary` job `completed` `success`. A draft-skipped run is
-       not planned, though its draft gate is `pending` too.
+       and hold one job that published (`_publisher`). A draft-skipped run is not planned, though
+       its draft gate is `pending` too.
     5. The newest comment on `pr` by `<SHIPMATE_APP_SLUG>[bot]` whose first line is the plan
        comment's marker has a fourth line, the verdict, ending with `G`'s provenance of `sha`.
        The gate and the listing are commit-scoped and cannot tell two pull requests on one head
        apart; a later App plan comment (a dispatched plan) names another run.
-    6. `G`'s `shipmate / plan / summary` completed strictly after this run's `created_at`: this
-       run was created while `G` had not published, the ready click racing the push run. Timestamps
-       have whole seconds, so an equal pair cannot prove that order.
+    6. That job completed strictly after this run's `created_at`: this run was created while `G`
+       had not published, the ready click racing the push run. Timestamps have whole seconds, so an
+       equal pair cannot prove that order.
 
-    `summary` writes `G`'s final gate, never a hold, last, after the comment and the apply
-    checks, so rules 1-4 hold for a zero-cell plan and fail for a superseded summary, which writes
+    That job writes `G`'s final gate, never a hold, last, after the comment and the apply
+    checks, so rules 1-4 hold for a zero-cell plan and fail for a superseded plan, which writes
     no final gate. It reads in rule order and stops at the first rule that fails. Any other
-    `shipmate / plan / summary` shape under a planned, successful run, a summary without a
+    `summary` and `publish` shape under a planned, successful run, a publishing job without a
     `completed_at`, and every failed or malformed read exit 1 with one unannotated stderr line,
     as `replan` does."""
     gate = _published_gate(sha)
@@ -702,12 +716,12 @@ def _published(sha, pr):
     jobs, attempts = _jobs(g)
     if attempts != [listed["run_attempt"]] or not _planned(g, jobs):
         return
-    done = _summary_completed(g, jobs)
+    publisher = _publisher(g, jobs)
     lines = _newest_plan_comment(pr)
     if lines is None or not _names(lines, sha, g):
         return
-    if done > _created_at(own):
-        print(f"{g} {_auto_state(jobs)}")
+    if publisher["completed_at"] > _created_at(own):
+        print(f"{g} {_auto_state(publisher)}")
 
 
 #: command -> (argument count after the sha, handler)

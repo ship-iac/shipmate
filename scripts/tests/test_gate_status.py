@@ -2859,6 +2859,17 @@ def _own(created):
     return json.dumps({"id": 999, "created_at": created})
 
 
+#: A job that published: ended after `_BEFORE`.
+PUBLISHED = {
+    "status": "completed",
+    "conclusion": "success",
+    "completed_at": "2026-11-16T00:46:58Z",
+}
+SKIPPED = {"status": "completed", "conclusion": "skipped"}
+#: An end no newer than `_BEFORE`, which prints nothing when it is the one read.
+_EARLY = "2026-11-16T00:44:00Z"
+
+
 def _with_summary(drop=(), **summary):
     """The zero-cell capture with its `shipmate / plan / summary` job's fields replaced by `summary`
     and the keys in `drop` removed."""
@@ -2868,6 +2879,19 @@ def _with_summary(drop=(), **summary):
             job.update(summary)
             for key in drop:
                 del job[key]
+    return json.dumps(body)
+
+
+def _with_publish(summary, *publish):
+    """The zero-cell capture with its `shipmate / plan / summary` job updated by `summary` and one
+    `shipmate / plan / publish` job, a copy of the captured one, per mapping in `publish`."""
+    body = json.loads(_with_summary(**summary))
+    (captured,) = [j for j in body["jobs"] if j["name"] == "shipmate / plan / summary"]
+    name = "shipmate / plan / publish"
+    body["jobs"] += [
+        {**captured, "id": i, "name": name, **PUBLISHED, **p} for i, p in enumerate(publish, 1)
+    ]
+    body["total_count"] += len(publish)
     return json.dumps(body)
 
 
@@ -3042,6 +3066,59 @@ def test_published_prints_whether_an_auto_environment_changed(
     )
 
 
+_YES_STEPS = [
+    _step("An auto environment changed", "success"),
+    _step("No auto environment changed", "skipped"),
+]
+_NO_STEPS = [
+    _step("An auto environment changed", "skipped"),
+    _step("No auto environment changed", "success"),
+]
+
+
+@pytest.mark.parametrize(
+    ("summary", "publish", "printed"),
+    [
+        pytest.param(
+            {**SKIPPED, "completed_at": _EARLY, "steps": _NO_STEPS},
+            {"steps": _YES_STEPS},
+            "41 yes\n",
+            id="publish-published",
+        ),
+        pytest.param(
+            {**SKIPPED, "steps": _NO_STEPS},
+            {"completed_at": _EARLY, "steps": _YES_STEPS},
+            "",
+            id="publish-published-too-early",
+        ),
+        pytest.param(
+            {"steps": _NO_STEPS},
+            {"completed_at": _EARLY, "steps": _YES_STEPS},
+            "41 no\n",
+            id="summary-after-an-early-stop",
+        ),
+        pytest.param(
+            {"steps": _NO_STEPS},
+            {"conclusion": "failure", "completed_at": _EARLY, "steps": _YES_STEPS},
+            "41 no\n",
+            id="summary-after-a-failed-publish",
+        ),
+    ],
+)
+def test_published_reads_the_end_and_the_steps_of_the_job_that_published(
+    in_process, monkeypatch, capsys, summary, publish, printed
+):
+    """The two jobs carry conflicting end times and steps. Mutations: read either from `summary`
+    whatever published -- (publish-published) red; read either from `publish` first --
+    (summary-after-an-early-stop) red."""
+    calls = _publish_gh(monkeypatch, jobs=_with_publish(summary, publish))
+    assert (_cli("published", SHA, "7"), capsys.readouterr(), calls) == (
+        0,
+        (printed, ""),
+        _ALL_READS,
+    )
+
+
 @pytest.mark.parametrize(
     ("fakes", "pr", "reads"),
     [
@@ -3148,9 +3225,44 @@ _FAILED_LINE = "command failed (1): gh api x | HTTP 404"
     [
         pytest.param(
             {"jobs": _with_summary(conclusion="failure")},
-            "autoplan run 41 succeeded with summary jobs [('completed', 'failure')]",
+            "autoplan run 41 succeeded with summary jobs [('completed', 'failure')] "
+            "and publish jobs []",
             _ALL_READS[:4],
             id="h-summary-failed",
+        ),
+        pytest.param(
+            {"jobs": _with_publish(SKIPPED)},
+            "autoplan run 41 succeeded with summary jobs [('completed', 'skipped')] "
+            "and publish jobs []",
+            _ALL_READS[:4],
+            id="publish-missing",
+        ),
+        pytest.param(
+            {"jobs": _with_publish(SKIPPED, {"conclusion": "failure"})},
+            "autoplan run 41 succeeded with summary jobs [('completed', 'skipped')] "
+            "and publish jobs [('completed', 'failure')]",
+            _ALL_READS[:4],
+            id="publish-failed",
+        ),
+        pytest.param(
+            {"jobs": _with_publish(SKIPPED, {}, {})},
+            "autoplan run 41 succeeded with summary jobs [('completed', 'skipped')] "
+            "and publish jobs [('completed', 'success'), ('completed', 'success')]",
+            _ALL_READS[:4],
+            id="publish-listed-twice",
+        ),
+        pytest.param(
+            {"jobs": _with_publish({"conclusion": "failure"}, {})},
+            "autoplan run 41 succeeded with summary jobs [('completed', 'failure')] "
+            "and publish jobs [('completed', 'success')]",
+            _ALL_READS[:4],
+            id="summary-failed-beside-publish",
+        ),
+        pytest.param(
+            {"jobs": _with_publish(SKIPPED, {"completed_at": None})},
+            "autoplan run 41's publish completed at None",
+            _ALL_READS[:4],
+            id="publish-no-completed-at",
         ),
         pytest.param(
             {"statuses": SystemExit(f"::error::{_FAILED.code}")},
@@ -3194,8 +3306,10 @@ _FAILED_LINE = "command failed (1): gh api x | HTTP 404"
 def test_published_an_unreadable_answer_exits_1_on_one_unannotated_line(
     in_process, monkeypatch, capsys, fakes, message, reads
 ):
-    """The caller warns and the ready run plans. Mutations: drop the summary check -- (h) prints
-    41; let `newest_gate`'s `KeyError` escape -- no-creator is a traceback; return from
+    """The caller warns and the ready run plans. Mutations: drop the job check -- (h) prints 41;
+    accept any skipped `summary` -- publish-missing, publish-failed and publish-listed-twice red;
+    accept a `publish` beside any `summary` -- summary-failed-beside-publish
+    red; let `newest_gate`'s `KeyError` escape -- no-creator is a traceback; return from
     `_published_gate`'s `SystemExit` handler -- statuses-failed exits 0 printing nothing;
     re-raise a read's `SystemExit` raw -- two lines or `::error::`."""
     calls = _publish_gh(monkeypatch, **fakes)
@@ -3216,10 +3330,10 @@ def test_published_without_the_slug_exits_1_unannotated_before_any_call(
     )
 
 
-def test_summary_completed_refuses_a_run_with_a_job_outside_the_entry_job():
+def test_the_publishing_job_refuses_a_run_with_a_job_outside_the_entry_job():
     """The raw zero-cell capture lists `plan / summary`, no `shipmate / plan / summary`.
-    Mutation: `CALLER_PREFIX = "plan / "` -- its `completed_at` is returned, red."""
+    Mutation: `CALLER_PREFIX = "plan / "` -- the job is returned, red."""
     jobs = json.loads(_captured_jobs("zero-cell"))["jobs"]
     with pytest.raises(SystemExit) as exc:
-        gs._summary_completed("9", jobs)
-    assert exc.value.code == "autoplan run 9 succeeded with summary jobs []"
+        gs._publisher("9", jobs)
+    assert exc.value.code == ("autoplan run 9 succeeded with summary jobs [] and publish jobs []")

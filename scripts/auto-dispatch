@@ -24,11 +24,15 @@ from the environment:
   head is the newest unless it completed after deferring (`apply-gate.deferred`), so a push run
   whose ready click came while it ran dispatches nothing. Read only once every other condition
   holds and an `auto` environment holds a change. A listing with no run as new as this one (the
-  listing lagging this run) dispatches with a warning; a failed or malformed listing exits
-  `UNREAD` with one `::error::` line, and the summary replies that no auto apply started. The
-  `auto` run's own provenance check reads `apply-gate.auto_source` instead, whose plan is the
-  run a ready-for-review run deferred to, where `newest_autoplan` names that ready-for-review
-  run while it waits or runs.
+  listing lagging this run) counts this run as the newest, with a warning; a failed or
+  malformed listing exits `UNREAD` with one `::error::` line, and the publishing job
+  replies that no auto apply started; the next condition can turn that into `MAYBE`. The
+  `auto` run's own provenance check reads
+  `apply-gate.auto_source` instead, whose plan is the run a ready-for-review run
+  deferred to, where `newest_autoplan` names that ready-for-review run while it waits or runs.
+- `SHIPMATE_AUTO_SETTLED` is `true`: no other job of this run can have started the auto apply.
+  Judged last, or once the listing failed, so only a run no other condition refused prints one
+  `::error::` line and exits `MAYBE`; the summary replies that one may have started.
 
 The auto environments come from `SHIPMATE_AUTO_ENVS_TABLE`, build-matrix's `auto_envs` output
 (a JSON list of names); a missing or malformed value exits 1 with `::error::`.
@@ -89,6 +93,10 @@ gs = _load("gate-status")
 #: The exit code of a failed or malformed autoplan listing, or of an unreadable clicker
 #: permission, read once a change calls for an auto apply: the decision steps reply on it.
 UNREAD = 3
+
+#: The exit code of a plan that calls for an auto apply which another job of this run may have
+#: started.
+MAYBE = 4
 
 #: The exit code of check 5 or 6 refusing once a change calls for an auto apply: stdout is the
 #: reply's sentence, its remedy included.
@@ -176,17 +184,32 @@ def newer_autoplan(repo, head, run_id):
     """The id of an autoplan run of `head` newer than this run `run_id` (a str), or None when
     none is listed newer. A listing that holds no run as new as this one lags it: it warns and
     returns None. A failed or malformed listing prints one `::error::` line and exits
-    `UNREAD`."""
+    `UNREAD`, or `MAYBE` with a second line when another job may have started the auto apply
+    (`_require_settled`)."""
     _require_run_id(run_id)
-    newest = _listed(head, lambda: ag.newest_autoplan(repo, head, run=_run))
+    try:
+        newest = _listed(head, lambda: ag.newest_autoplan(repo, head, run=_run))
+    except SystemExit:
+        _require_settled()
+        raise
     if newest is None or newest["id"] < int(run_id):
         print(
-            f"::warning::autoplan run {run_id} of {head} is not listed yet; dispatching the auto "
-            "apply, whose own provenance check refuses if this run is not the newest",
+            f"::warning::autoplan run {run_id} of {head} is not listed yet; this run is treated "
+            "as the newest, and the auto apply's own provenance check refuses if it is not",
             file=sys.stderr,
         )
         return None
     return newest["id"] if newest["id"] > int(run_id) else None
+
+
+def _require_settled():
+    """Exit `MAYBE` with one `::error::` line unless `SHIPMATE_AUTO_SETTLED` is `true`."""
+    if os.environ.get("SHIPMATE_AUTO_SETTLED") != "true":
+        print_annotated(
+            "::error::the job that publishes this plan early ended before it could tell whether it "
+            "started an auto apply; this job starts none"
+        )
+        raise SystemExit(MAYBE)
 
 
 def queued_envs(check_run_lines, app_id, plan_run):
@@ -371,6 +394,7 @@ def main():
             file=sys.stderr,
         )
         return
+    _require_settled()
     print(" ".join(envs))
 
 

@@ -56,6 +56,8 @@ _TABLE_READERS = (
     "unlock-detect",
     "comment-ops",
     "summary",
+    "plan-doctor",
+    "await-cells",
 )
 
 #: The whole detect steps no other guard pins whole, by workflow and action. `apply-run.yml`'s one
@@ -123,8 +125,8 @@ _POST_MERGE_DETECT_OUTPUTS = {
 }
 
 #: Every (workflow, job, step) that carries `toJSON(vars)`: five detect steps, four cell steps,
-#: the post-merge `warm` step, the `comment-ops` step, the plan `summary` step and the plan
-#: `defer-auto` step.
+#: the post-merge `warm` step, the `comment-ops` step, the plan `publish` job's two, the plan
+#: `summary` step and the plan `defer-auto` step.
 _VARS_HOLDERS = {
     ("plan.yml", "detect", "$/actions/build-matrix"),
     ("drift.yml", "detect", "$/actions/build-matrix"),
@@ -137,6 +139,8 @@ _VARS_HOLDERS = {
     ("post-merge.yml", "warm", "$/actions/warm"),
     ("cell.yml", "apply", "$/actions/apply-cell"),
     ("comment-ops.yml", "ops", "$/actions/comment-ops"),
+    ("plan.yml", "publish", "$/actions/await-cells"),
+    ("plan.yml", "publish", "$/actions/summary"),
     ("plan.yml", "summary", "$/actions/summary"),
     ("plan.yml", "defer-auto", "$/actions/auto-dispatch"),
 }
@@ -186,8 +190,8 @@ def test_every_table_reader_declares_the_variables_input(action):
     input would arrive empty and every reference would refuse as unset. Description aside,
     the whole entry.
 
-    Mutation: delete the `github-vars:` input block from `apply-detect`, `comment-ops` or
-    `summary`.
+    Mutation: delete the `github-vars:` input block from `apply-detect`, `comment-ops`,
+    `summary`, `plan-doctor` or `await-cells`.
     """
     doc = action_yaml(action)
     declared = dict(doc["inputs"].get("github-vars") or {})

@@ -1547,7 +1547,7 @@ def test_the_upsert_step_maps_exactly_these_env_vars():
         "HEAD_SHA": "${{ inputs.head-sha }}",
         "BASE_REF": "${{ inputs.base-ref }}",
         "MODE": "${{ steps.gate.outputs.comment_mode }}",
-        "DOCTOR_WARNED": "${{ steps.doctor.outputs.warned }}",
+        "DOCTOR_WARNED": "${{ inputs.doctor-warned || steps.doctor.outputs.warned }}",
         "UNMANAGED": "${{ steps.build.outputs.unmanaged }}",
         "LOST": "${{ steps.build.outputs.lost }}",
         "HELD": "${{ steps.hold.outputs.held }}",
@@ -1578,13 +1578,9 @@ def test_doctor_runs_before_the_build_and_the_upsert():
     Mutation: drop the `warnings=0` echo -- red.
     Mutation: move the doctor step after `Build comment + gate state` -- red.
     Mutation: rename the step's `id: doctor` -- red."""
-    doctor = step_by(
-        "summary", name="Doctor: settings-drift warnings (annotations only, never blocks)"
-    )
-    assert doctor["id"] == "doctor"
-    assert run_lines(doctor) == _DOCTOR_RUN
-    names = [s.get("name") for s in action_steps("summary")]
-    assert names.index(doctor["name"]) < names.index("Build comment + gate state")
+    assert run_lines(step_by("plan-doctor", id="doctor")) == _DOCTOR_RUN
+    ids = [s.get("id") for s in action_steps("summary")]
+    assert ids.index("doctor") < ids.index("build") < ids.index("upsert")
 
 
 def _run_main(tmp_path, monkeypatch, cells, stdin=""):
@@ -1658,7 +1654,9 @@ def test_main_writes_the_count_and_pending_outputs_the_action_reads(tmp_path, mo
         "SHIPMATE_IS_DRAFT": "${{ inputs.is-draft }}",
         "SHIPMATE_PLANNED_CELLS_NAMES": "${{ inputs.planned-cell-names }}",
         "SHIPMATE_DETECT_RESULT": "${{ inputs.detect-result }}",
-        "SHIPMATE_DOCTOR_WARNINGS": "${{ steps.doctor.outputs.warnings }}",
+        "SHIPMATE_DOCTOR_WARNINGS": (
+            "${{ inputs.doctor-warnings || steps.doctor.outputs.warnings }}"
+        ),
         "SHIPMATE_LOCKS": "${{ steps.marks.outputs.locks }}",
         "SHIPMATE_STACKED": "${{ steps.marks.outputs.stacked }}",
         "SHIPMATE_STACKED_UNKNOWN": "${{ steps.marks.outputs.stacked_unknown }}",
@@ -1802,7 +1800,8 @@ _PLANNED = [
 ]
 _BAD_NAMES = (
     "::warning::planned-cell-names is not a JSON list of {stack, environment} strings; the gate "
-    "description and the plan comment name no cell\n"
+    "description and the plan comment name no cell, and only the number of cell summaries is "
+    "checked\n"
 )
 
 

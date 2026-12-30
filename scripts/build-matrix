@@ -1140,8 +1140,8 @@ def fork_pr_error(repository, head_repo, sweep: bool):
     whatever the plan environment exposes as *variables* -- which are not
     secrets and are not withheld. Fork pull requests are not supported at all.
 
-    Loud rather than an empty matrix: the engine plan workflow's `summary` job
-    refuses a head repository it was not told about, so a green "nothing to
+    Loud rather than an empty matrix: the engine plan workflow's `publish` and `summary` jobs
+    refuse a head repository it was not told about, so a green "nothing to
     plan" would leave an outside contributor waiting on a gate that
     structurally cannot arrive.
 

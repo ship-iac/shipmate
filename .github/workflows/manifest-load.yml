@@ -25,6 +25,8 @@ jobs:
       # Measured 2026-08-22: a comma-split manifest under `if: false` fails Set up job with the
       # production error, so the pair discriminates.
       - if: false
+        uses: ship-iac/shipmate/actions/accept-cells@main
+      - if: false
         uses: ship-iac/shipmate/actions/apply-cell@main
       - if: false
         uses: ship-iac/shipmate/actions/apply-complete@main
@@ -46,6 +48,8 @@ jobs:
         uses: ship-iac/shipmate/actions/apply-waiters@main
       - if: false
         uses: ship-iac/shipmate/actions/auto-dispatch@main
+      - if: false
+        uses: ship-iac/shipmate/actions/await-cells@main
       - if: false
         uses: ship-iac/shipmate/actions/base-push-plan@main
       - if: false
@@ -86,6 +90,8 @@ jobs:
         uses: ship-iac/shipmate/actions/plan-cell@main
       - if: false
         uses: ship-iac/shipmate/actions/plan-defer@main
+      - if: false
+        uses: ship-iac/shipmate/actions/plan-doctor@main
       - if: false
         uses: ship-iac/shipmate/actions/post-merge-detect@main
       - if: false

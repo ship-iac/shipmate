@@ -90,11 +90,11 @@ default-branch ref, whatever the pull request's base — the ref
 reaches it, the `workflow_dispatch` a commented `shipmate plan` sends, also
 evaluates at the default branch and raises the same question with the same answer;
 see "Contributors without push access".) That ref choice is deliberate: it is
-what lets the plan run's trusted `summary` job mint an App token and write the
-`shipmate / gate` status. What makes it safe is a property of that job, not of
-the trigger: it executes no *consumer* repository content. It is a call to the
-engine's own reusable workflow, and it checks out nothing. A consumer cannot add
-a checkout, because they do not own that job's steps. The two jobs that *do*
+what lets the plan run's trusted `publish` and `summary` jobs mint an App token and write the
+`shipmate / gate` status. What makes it safe is a property of those jobs, not of
+the trigger: they execute no *consumer* repository content. They are part of the
+engine's own reusable workflow, and they check out nothing. A consumer cannot add
+a checkout, because they do not own those jobs' steps. The two jobs that *do*
 check out the pull request's head — `detect` and `plan` — reach no App key:
 `detect` binds no environment, and `plan` binds only the environment of the
 cell it is planning, `<env>-plan`, or the bare `<env>` under `split: false`,
@@ -276,7 +276,7 @@ Write access is also the grant that runs every comment verb but `help`: apply,
 unlock, plan and doctor. So review the list as you would the apply role.
 
 On an `apply_mode: auto` environment a push or a ready click is enough. The plan
-run's `summary` or `defer-auto` job dispatches the `auto` apply with an App
+run's `publish`, `summary` or `defer-auto` job dispatches the `auto` apply with an App
 token, so it runs as the shipmate App, and `detect` refuses any other actor or
 triggering actor, so a human's re-run of it refuses. It is authorized as the
 actor of the autoplan that started it (`opened`, `synchronize` or
@@ -1093,7 +1093,7 @@ default-branch ref, whatever the pull request's base. Both halves were run
 against a live repository rather than
 read out of documentation, with the plain `environment: shipmate-engine`
 binding that preceded `deployment: false`; they are what the plan path's trusted
-`summary` job rests on. With `deployment: false`, the non-default-branch refusal
+`publish` and `summary` jobs rest on. With `deployment: false`, the non-default-branch refusal
 was re-probed on 2026-10-12, and the admitted half on 2026-12-21, on a pull
 request into a branch other than the default branch.
 
@@ -1143,10 +1143,10 @@ those variables through the API, and variables are not secrets. Treat it as the
 reason not to keep anything sensitive in a variable, and note that it applies
 per bound environment — a `<env>-plan` variable reaches plan and drift cells, an
 `<env>-apply` one reaches apply and unlock cells. Every detect job, comment-ops
-and the plan `summary` and `defer-auto` jobs are handed `${{ toJSON(vars) }}`
+and the plan `publish`, `summary` and `defer-auto` jobs are handed `${{ toJSON(vars) }}`
 too, to resolve the table's variable references, and so is the post-merge
 `warm` job, which injects them into `tofu init`. comment-ops and the plan
-`summary` and `defer-auto` jobs bind `shipmate-engine`, so that environment's
+`publish`, `summary` and `defer-auto` jobs bind `shipmate-engine`, so that environment's
 variables reach them as well.
 
 `secrets: inherit` forwards every secret the calling repository can see:
@@ -1191,7 +1191,7 @@ from `actions/pr-facts`, which reads the pull request itself. See below for why.
 The plan comment shows `tofu show` output a plan cell produced while executing
 the pull request's own code, and the `.otplan` an apply runs comes out of that
 same cell. So the two are bound to each other rather than trusted individually:
-the trusted `summary` job takes `sha256` over the whole `plan.txt` it downloaded
+the trusted job that publishes the plan takes `sha256` over the whole `plan.txt` it downloaded
 and records the digest on each apply check, and the apply re-renders the stored
 plan with the command that wrote the file
 (`terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C <stack>
@@ -1290,10 +1290,10 @@ who can open a pull request *from a branch in the repository*.
 **The App key is inside a workflow a fork pull request can start.** The
 reason is the trigger: `entry.yml`'s `plan` job runs on `pull_request_target`,
 which fires for a fork. Two things keep it out of reach, and they are both structural
-rather than conventions. The trusted `summary` job declines unless the head
+rather than conventions. The trusted `publish` and `summary` jobs decline unless the head
 repository `facts` reported equals `github.repository`, and an absent or empty
-value is a refusal, not a pass: a job-level `if:`, so the job never starts, no
-deployment is created and the environment is never entered. And that job has no
+value is a refusal, not a pass: a job-level `if:`, so neither job starts, no
+deployment is created and the environment is never entered. And neither has a
 checkout, so even admitted it would run nothing the fork wrote. The other seven
 jobs holding the key check nothing out either. `claim` runs only on a
 `workflow_dispatch` carrying a comment id, which a fork's pull request event never
@@ -1342,8 +1342,8 @@ decide on — the head SHA, the head repository, the draft flag — is then deri
 from that number by `actions/pr-facts`, which asks the API for the pull request.
 That derivation is deliberate: the fork refusal keys on the head repository, so
 a caller holding `actions: write` — comment-ops, the post-merge run's re-plan of
-open pull requests, the plan `summary`'s re-plan of a moved head, the drift
-`report` job's re-plan, and the `auto` dispatch of `summary` and `defer-auto` mint an App token to dispatch,
+open pull requests, a plan run's re-plan of a moved head, the drift
+`report` job's re-plan, and the `auto` dispatch of `publish`, `summary` and `defer-auto` mint an App token to dispatch,
 and any workflow file may grant itself that scope — must not be able to *state*
 one. A number
 cannot lie about its own head repository, and a number naming a fork's pull
@@ -1368,8 +1368,8 @@ dispatched run carries no pull-request context for it to key on, so on this leg
 `actions/pr-facts` refusal: a dispatched plan naming a real fork's pull request
 checked that fork's head out, `build-matrix` failed `detect` with its fork
 refusal, both terramate steps were skipped (the two commands were still
-separate steps; today they are one `hcl-check` step), and the trusted `summary`
-job never started. Engine
+separate steps; today they are one `hcl-check` step), and no trusted job
+that publishes started. Engine
 `plan.yml`'s `detect` therefore refuses a fork in `actions/pr-facts` before
 the checkout, so the fork's head is never fetched, and runs `build-matrix`
 before the `hcl-check` step, which runs `terramate fmt --check`,
@@ -1383,7 +1383,7 @@ is exactly the kind of difference worth not having.
 
 The refusal in `detect` is loud (a red step) rather than a quiet empty matrix,
 because, where a rule requires the gate, a fork pull request could not merge
-either way: with the `summary` job declined, no `shipmate / gate` status is
+either way: with the `publish` and `summary` jobs declined, no `shipmate / gate` status is
 ever written and the required check never appears. A green "nothing to plan"
 would leave an outside contributor waiting on a gate that structurally cannot
 arrive. Comment-ops has nothing to
@@ -1426,9 +1426,13 @@ runs beside the key.
 
 These jobs bind `shipmate-engine` too and hold the App key on the `runs_on` runner: `ops` in
 `comment-ops.yml`; `review`, `lock` and `summary` in `apply-run.yml`; every stage's `entry`;
-`summary` in `plan.yml`; `release` in `release.yml`; `replan` in `post-merge.yml`; and `report` in
+`publish` and `summary` in `plan.yml`; `release` in `release.yml`; `replan` in `post-merge.yml`; and `report` in
 `drift.yml`. None runs pull-request code. On a reused self-hosted runner, whatever an earlier
 `plan`, `apply` or `unlock` job left on the machine runs beside the key.
+`publish` runs at the same time as the plan cells, so it uses the key only on a
+GitHub-hosted runner: it is skipped under a `runs_on` other than GitHub's own
+Ubuntu names, and on a self-hosted runner under one of those names it skips every
+step. The key is in that job's scope until the job ends.
 
 | Job | Runs without anyone's approval when | Holds |
 |---|---|---|
@@ -1500,10 +1504,10 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
 ## What none of this fixes
 
 - **A fabricated planned-cell count.** The gate holds unless the number of
-  `cell-summary.*` artifacts read equals the count `detect` reported (see
-  `CONTRACT.md` §Plan comment). That count comes out of the plan run, which
-  executes the pull request's own code, so an author
-  with write access can report any count they like — including a zero that
+  `cell-summary.*` artifacts read equals the count `detect` reported and every
+  cell it named has one (see `CONTRACT.md` §Plan comment). That count and those
+  names come out of the plan run, which executes the pull request's own code, so
+  an author with write access can report any count they like — including a zero that
   greens a quiet gate over stacks that were planned. The check catches a
   download or parse that came up short, not a privileged author, who can already
   fabricate the whole artifact surface the summary reads: the cell summaries,
