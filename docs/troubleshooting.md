@@ -4243,22 +4243,17 @@ label reaches.
 
 When the runners go away during an apply, its `summary` waits for one too, and so
 can a cell's `save`. Until a runner takes them or GitHub ends the queued jobs (after
-24 hours for a self-hosted label), `summary` posts no result comment and does not refresh
-`shipmate / gate`, and later applies of the pull request wait behind the run. A
+24 hours for a self-hosted label), `shipmate / gate` is not refreshed, the result
+comment can be missing, and later applies of the pull request wait behind the run. A
 finished cell's result is on its apply check.
 
-- To let the run finish, bring a runner with the label back. The queued jobs then
-  start, and `summary` posts the comment and refreshes the gate.
-- When no such runner comes back, change `runs_on:` on the default branch as above.
-  Once no `apply` or `complete` job of the run is in progress, force the cancel with
-  `gh run cancel <run id> --repo <owner>/<repo> --force`, then comment
-  `shipmate apply` again. A plain cancel is not enough: `summary` and `save` run under `always()`, which
-  GitHub keeps through it. The forced run posts no result comment and no reply,
-  and its `shipmate / apply run` check stays `in_progress` until the next apply of the
-  head. The new apply re-enters the pull request's cell locks and refreshes the gate,
-  even when no cell is pending. A cell whose apply started but whose
-  `save` did not run keeps its apply check `in_progress`; the new apply then refuses and
-  names the section to follow.
+- To let the run finish, bring a runner with the label back.
+- When none comes back, change `runs_on:` on the default branch as above. Once no
+  `apply` or `complete` job of the run is in progress, end it with
+  `gh run cancel <run id> --repo <owner>/<repo> --force`, then comment the same
+  `shipmate apply` command again. A plain cancel is not enough: `summary` and `save`
+  run under `always()`, which GitHub keeps through it. For an apply check that
+  stays `in_progress`, follow the next section.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
 
