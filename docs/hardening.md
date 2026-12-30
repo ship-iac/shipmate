@@ -1500,10 +1500,10 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
 ## What none of this fixes
 
 - **A fabricated planned-cell count.** The gate holds unless the number of
-  `cell-summary.*` artifacts read equals the count `detect` reported (see
-  `CONTRACT.md` §Plan comment). That count comes out of the plan run, which
-  executes the pull request's own code, so an author
-  with write access can report any count they like — including a zero that
+  `cell-summary.*` artifacts read equals the count `detect` reported and every
+  cell it named has one (see `CONTRACT.md` §Plan comment). That count and those
+  names come out of the plan run, which executes the pull request's own code, so
+  an author with write access can report any count they like — including a zero that
   greens a quiet gate over stacks that were planned. The check catches a
   download or parse that came up short, not a privileged author, who can already
   fabricate the whole artifact surface the summary reads: the cell summaries,

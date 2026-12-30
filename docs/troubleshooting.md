@@ -2656,7 +2656,7 @@ the gate from its `gate-hold` job, reading `its plan summary was cancelled
 before it published`. That hold can land after another run's summary greened the head,
 closing a gate over work already applied. Every one of these holds clears the
 same way: comment `shipmate plan` or push.
-A run held for its `detect`, its plan job or its cell count also publishes no apply check.
+A run held for its `detect`, its plan job or its cell summaries also publishes no apply check.
 Checks an earlier plan run of the same head published stay; on a head with none,
 a `shipmate apply` replies `no reviewed plan for the current PR head`.
 

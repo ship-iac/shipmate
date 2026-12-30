@@ -6,10 +6,12 @@ Runs in the trusted `summary` job of the plan workflow, which `needs:` the
 
 Two numbers describe one plan run and the gate greens only when they agree:
 `planned_cells` is how many cells `detect` planned, and `cell_count` is how many
-cell summaries this job actually parsed. A shortfall means a download or a parse
-did not produce the evidence the gate would be greening over, and incomplete
-evidence must never green the gate: nothing applies after the merge, so a green
-gate over missing cells merges reviewed stacks that are never applied.
+cell summaries this job actually parsed. Each planned cell must be among them
+too: one cell's summary twice and another's never gives the right count. A
+shortfall means a download or a parse did not produce the evidence the gate
+would be greening over, and incomplete evidence must never green the gate:
+nothing applies after the merge, so a green gate over missing cells merges
+reviewed stacks that are never applied.
 
 One case runs before both numbers: an autoplan of a draft pull request skips
 `detect`, so there is no count to compare. `decide` writes that run `pending`
@@ -151,8 +153,8 @@ def _missing_description(missing):
     """The description naming the first of `missing` (`{stack, environment}` pairs in the comment's
     order) by its plan check as having no plan summary, or None when there is none or the text
     passes the 140 characters the statuses API accepts: a cut would name a check that does not
-    exist. A cell is missing when its plan matrix job did not succeed or the summary download
-    failed, so the text names neither."""
+    exist. A cell is missing when its plan matrix job did not succeed, the summary download
+    failed or another cell's summary came in its place, so the text names none of these."""
     if not missing:
         return None
     check = ag.plan_check_name(missing[0]["stack"], missing[0]["environment"])
@@ -183,25 +185,28 @@ def _plan_gap(*, plan_result, planned, missing):
     return None
 
 
-def _evidence_gap(*, cell_count, planned):
+def _evidence_gap(*, cell_count, planned, missing):
     """A hold description when this run's evidence is incomplete, else None.
 
-    One comparison, both directions. A same-run download that failed leaves
+    The count is compared in both directions. A same-run download that failed leaves
     `cell_count` at 0 against a non-zero `planned`, which holds — and a parse
     that produced more cells than were planned describes a run nobody can
-    account for, which holds for the same reason.
+    account for, which holds for the same reason. With the right count, a planned cell in
+    `missing` holds: another cell's summary was counted twice. It is named when it can be
+    (`_missing_description`), and holds just as well when it cannot.
 
     The recovery is a fresh plan run: comment `shipmate plan` or push. Re-running this
     run's plan jobs 409s, since `plan-cell`'s uploads are not `overwrite:`. The
     description is truncated to 140 characters by `main()`, so it leads with the
     recovery.
     """
-    if cell_count != planned:
-        return (
-            "re-plan this pull request (comment shipmate plan or push): "
-            f"{planned} cell(s) planned but {cell_count} cell summary/summaries read"
-        )
-    return None
+    if cell_count == planned and not missing:
+        return None
+    named = _missing_description(missing) if cell_count == planned else None
+    return named or (
+        "re-plan this pull request (comment shipmate plan or push): "
+        f"{planned} cell(s) planned but {cell_count} cell summary/summaries read"
+    )
 
 
 def evidence_gap(*, detect_result, plan_result, planned_cells, cell_count, behind, missing=()):
@@ -216,8 +221,9 @@ def evidence_gap(*, detect_result, plan_result, planned_cells, cell_count, behin
     reported as a plan problem rather than shadowed by the evidence shortfall it also produces.
     A `detect_result` other than `success` is checked first and is `_detect_gap`'s generic text:
     `decide` returns on it before calling here, so only `pending-checks` reaches it.
-    `missing`, the planned cells with no cell summary, changes only a failed plan job's text,
-    never whether there is a gap.
+    `missing`, the planned cells with no cell summary, names a failed plan job's cell and is a
+    gap of its own when the count is right; empty when the planned names did not read, which
+    leaves the count to decide.
     """
     if detect_result != "success":
         return _detect_gap(detect_result, "")
@@ -232,7 +238,7 @@ def evidence_gap(*, detect_result, plan_result, planned_cells, cell_count, behin
         return plan_gap
     if behind is None:
         return BEHIND_UNREAD
-    return _evidence_gap(cell_count=cell_count, planned=planned)
+    return _evidence_gap(cell_count=cell_count, planned=planned, missing=missing)
 
 
 def _detect_gap(detect_result, refusal):

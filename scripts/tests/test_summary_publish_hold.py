@@ -43,7 +43,9 @@ from _loader import (
     ACTIONS,
     API_VERSION_ARGS,
     action_steps,
+    action_yaml,
     bash_only,
+    evaluate,
     fail_script,
     github_outputs,
     load_script,
@@ -65,6 +67,8 @@ HOLD = "Hold the gate while apply checks publish"
 CREATE = "Create apply checks (pending / no-changes)"
 UPSERT = "Write the plan comment"
 GATE = "Create/refresh gate"
+BUILD = "Build comment + gate state"
+DECIDE = "Decide gate state and comment mode"
 HOLD_DESCRIPTION = (
     "re-plan this pull request (comment shipmate plan or push): "
     "its plan run ended before writing a final gate"
@@ -113,8 +117,8 @@ REFUSED = (
 
 # Records every call's argv one line per argument, then the stdin of a call holding `--input -`,
 # then a `--` line. FAKE_FAIL_CHECK fails that check-runs POST (1-based); pipeline members run in
-# subshells, so its counter lives in a file. The pull request's comment listing fails. The pull
-# request read answers head FAKE_PULL_HEAD with exit FAKE_PULL_RC.
+# subshells, so its counter lives in a file. The pull request's comment listing is empty and exits
+# FAKE_COMMENTS_RC. The pull request read answers head FAKE_PULL_HEAD with exit FAKE_PULL_RC.
 GH_STUB = (
     """\
 printf '%s\\n' "$@" >> "$CALLS"
@@ -144,7 +148,11 @@ elif [ "$1 $2" = "api repos/acme/demo/statuses/$FAKE_SHA" ]; then
   echo '{}'
   exit "$FAKE_STATUS_POST_RC"
 elif [ "$1 $2 $5" = "api --paginate repos/acme/demo/issues/7/comments?per_page=100" ]; then
-  exit 1
+  exit "$FAKE_COMMENTS_RC"
+elif [ "$1 $2 $3" = "api repos/acme/demo/issues/7/comments -F" ]; then
+  echo '{"id": 99, "user": {"login": "shipmate-test[bot]"}}'
+elif [ "$*" = "$checks .check_runs[] | {name, html_url, id, conclusion} $version" ]; then
+  :
 elif [ "$*" = "api repos/acme/demo/check-runs --input - $version" ]; then
   n=$(( $(cat "$COUNT" 2>/dev/null || echo 0) + 1 ))
   echo "$n" > "$COUNT"
@@ -333,6 +341,7 @@ def _run(
         "FAKE_REFRESH_CHECKS": refresh_checks or _lines(_record(1, "a", RUN_ID, status="queued")),
         "FAKE_STATUS_POST_RC": str(status_post_rc),
         "FAKE_FAIL_CHECK": str(fail_check),
+        "FAKE_COMMENTS_RC": "1",
     }
     # The hold step's env comes from its YAML, each expression answered from these params; one
     # missing here raises, so a dropped or rebound env line reaches the tests.
@@ -344,6 +353,7 @@ def _run(
         "${{ inputs.detect-result }}": detect_result,
         "${{ inputs.plan-result }}": plan_result,
         "${{ inputs.planned-cells }}": planned_cells,
+        "${{ inputs.planned-cell-names }}": "",
         "${{ inputs.behind }}": behind,
         "${{ inputs.base-ref }}": "main",
         "${{ steps.token.outputs.app-slug }}": "shipmate-test",
@@ -1165,3 +1175,273 @@ def test_the_gate_step_reads_the_behind_count():
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
         "SHIPMATE_APP_SLUG": "${{ steps.token.outputs.app-slug }}",
     }
+
+
+class _Context(dict):
+    """An `evaluate` context in which a step output nobody wrote reads empty, as on a runner."""
+
+    def __contains__(self, key):
+        return super().__contains__(key) or key.startswith("steps.")
+
+    def __missing__(self, key):
+        if key.startswith("steps."):
+            return ""
+        raise KeyError(key)
+
+
+def _writes(calls):
+    """The writes among `calls`, in order: a gate as (state, description), an apply check as
+    (name, status), a comment as its file."""
+    out = []
+    for argv in calls:
+        if argv[1].startswith("repos/acme/demo/statuses/"):
+            fields = dict(a.split("=", 1) for a in argv if "=" in a)
+            out.append((fields["state"], fields["description"]))
+        elif argv[1] == "repos/acme/demo/check-runs":
+            body = json.loads(argv[-1])
+            out.append((body["name"], body["status"]))
+        elif argv[1] == "repos/acme/demo/issues/7/comments":
+            out.append(argv[3].removeprefix("body=@"))
+    return out
+
+
+def _run_action(tmp_path, cells, names, *, apply_checks="", **inputs):
+    """The hold step to the final gate write, each step's `if:` and `env:` evaluated from the
+    action's YAML; return the writes. `cells` are the slugs of the downloaded cell summaries, in
+    a directory each, so one can come twice; `names` the slugs detect planned, or the raw
+    `planned-cell-names`. `inputs`, underscored, override those of a plan of `names` that
+    succeeded."""
+    for i, slug in enumerate(cells):
+        d = tmp_path / "cells" / f"cell-summary.{i}"
+        d.mkdir(parents=True)
+        cell = {"stack": f"stacks/{slug}", "environment": "dev", "changed": True}
+        (d / "cell.json").write_text(json.dumps(cell), encoding="utf-8")
+        (d / "plan.txt").write_bytes(b"plan\n")
+    planned = [{"environment": "dev", "stack": f"stacks/{s}"} for s in names]
+    given = {
+        "pr_number": "7",
+        "head_sha": HEAD_SHA,
+        "base_ref": "main",
+        "app_id": APP_ID,
+        "detect_result": "success",
+        "plan_result": "success",
+        "planned_cells": str(len(planned)),
+        "planned_cell_names": json.dumps(planned),
+        "behind": '{"base":"main","tip":"","since":"","commits":{},"cells":[]}',
+        **inputs,
+    }
+    ctx = _Context(
+        {
+            "github.event.repository.default_branch": "main",
+            "steps.token.outputs.token": "x",
+            "steps.token.outputs.app-slug": "shipmate-test",
+            "steps.doctor.outputs.warned": "false",
+            "steps.doctor.outputs.warnings": "0",
+        }
+    )
+    for name, decl in action_yaml("summary")["inputs"].items():
+        ctx[f"inputs.{name}"] = given.pop(name.replace("-", "_"), decl.get("default", ""))
+    assert given == {}, "an input the action does not declare"
+    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    write_stub(bin_dir, "gh", GH_STUB)
+    payload = tmp_path / "event.json"
+    payload.write_text(json.dumps({"action": "synchronize"}), encoding="utf-8")
+    host = {k: v for k, v in os.environ.items() if not k.startswith("SHIPMATE_")} | {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_NAME": "pull_request_target",
+        "GITHUB_EVENT_PATH": str(payload),
+        "GITHUB_REPOSITORY": "acme/demo",
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_RUN_ID": RUN_ID,
+        "GITHUB_RUN_NUMBER": "9",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_ACTION_PATH": str(ACTIONS / "summary"),
+        "CALLS": str(calls),
+        "COUNT": str(tmp_path / "count"),
+        "FAKE_SHA": HEAD_SHA,
+        "FAKE_PULL_HEAD": HEAD_SHA,
+        "FAKE_PULL_RC": "0",
+        "FAKE_STATUSES_JQ": STATUSES_JQ,
+        "FAKE_REFRESH_JQ": REFRESH_CHECKS_JQ,
+        "FAKE_STATUSES": "",
+        "FAKE_STATUSES_RC": "0",
+        "FAKE_APPLY_CHECKS": _page(apply_checks),
+        "FAKE_APPLY_RC": "0",
+        "FAKE_REFRESH_CHECKS": apply_checks,
+        "FAKE_STATUS_POST_RC": "0",
+        "FAKE_FAIL_CHECK": "0",
+        "FAKE_COMMENTS_RC": "0",
+    }
+    for name in (HOLD, BUILD, DECIDE, UPSERT, CREATE, GATE):
+        step = step_by("summary", name=name)
+        if not evaluate(step.get("if", "${{ true }}"), ctx):
+            continue
+        env = {k: evaluate(v, ctx) if "${{" in v else v for k, v in step["env"].items()}
+        output = tmp_path / f"output-{step.get('id', 'create')}"
+        output.write_text("", encoding="utf-8")
+        # The stub names the App's listing by the App id, which not every step's `env:` holds.
+        app = {"SHIPMATE_APP_ID": APP_ID} if "SHIPMATE_APP_ID" not in env else {}
+        proc = run_step(tmp_path, step["run"], {**host, **app, **env, "GITHUB_OUTPUT": str(output)})
+        assert proc.returncode == 0, f"{name}: {proc.stdout}{proc.stderr}"
+        for key, value in github_outputs(output).items():
+            ctx[f"steps.{step.get('id')}.outputs.{key}"] = value
+    return _writes(read_calls(calls))
+
+
+_HOLDS = ("pending", PUBLISH_HOLD)
+_WAITING = (
+    "pending",
+    "one or more stacks are waiting to be applied; merge is blocked until applies complete",
+)
+RUN_PAGE = "https://github.com/acme/demo/actions/runs/42"
+_BEHIND_GATE = ("pending", "1 cell(s) behind main; update the branch from main")
+
+
+def _queued(slug):
+    return (f"shipmate / apply / dev / stacks/{slug}", "queued")
+
+
+_B_MISSING = "shipmate / plan / dev / stacks/b has no plan summary; fix its plan or re-plan"
+#: A slug whose cell's text is one character over the statuses API's 140.
+_LONG = "s" * 65
+_TWO_READ = (
+    "re-plan this pull request (comment shipmate plan or push): 2 cell(s) planned but 2 cell "
+    "summary/summaries read"
+)
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("absent", "description"), [("b", _B_MISSING), (_LONG, _TWO_READ)], ids=["named", "too-long"]
+)
+def test_one_cells_summary_twice_does_not_stand_for_another_cells(tmp_path, absent, description):
+    """Two cells planned and two summaries read, both of `stacks/a`: the gate is `failure`, the
+    held comment names the cell with none and no apply check is published.
+
+    Mutations: drop `missing` from `pending-checks`' `evidence_gap` call, or
+    `SHIPMATE_PLANNED_CELLS_NAMES` from the hold step -- both checks are published, red; drop
+    `missing` from `gate-state.decide`'s call -- the gate is pending over comment.md, red; return
+    `_missing_description` alone for a right count -- `too-long` red."""
+    assert _run_action(tmp_path, ["a", "a"], ["a", absent]) == [
+        _HOLDS,
+        "held.md",
+        ("failure", description),
+    ]
+    assert (tmp_path / "held.md").read_text(encoding="utf-8") == (
+        "<!-- shipmate:summary -->\n### shipmate plan\n\n"
+        f"🔴 the gate is held at [aaaaaaa](https://github.com/acme/demo/commit/{HEAD_SHA}) in "
+        f"[run #9]({RUN_PAGE})\n\n"
+        f"```\n{description}\n```\n\n"
+        f'🔴 stacks/{absent} (dev): no plan summary read <a href="{RUN_PAGE}">plan</a>\n\n'
+        "Comment `shipmate help` for the available commands."
+    )
+
+
+@bash_only
+def test_a_re_run_publishes_the_cell_its_earlier_attempt_did_not(tmp_path):
+    """Attempt 1 published `stacks/a` and stopped; both summaries are here, so no cell is
+    missing and `stacks/b` gets its check. Mutation: compare the planned names with the cells
+    this run has not published (`todo`) -- `stacks/a` reads as missing, nothing published, red."""
+    published = _lines(_record(1, "a", RUN_ID))
+    assert _run_action(tmp_path, ["a", "b"], ["a", "b"], apply_checks=published) == [
+        _HOLDS,
+        "comment.md",
+        _queued("b"),
+        _WAITING,
+    ]
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("cells", "names", "inputs", "writes"),
+    [
+        (
+            ["a", "b"],
+            ["a", "b"],
+            {},
+            [_HOLDS, "comment.md", _queued("a"), _queued("b"), _WAITING],
+        ),
+        (
+            ["b"],
+            ["b"],
+            {"behind": _ONE_BEHIND},
+            [_HOLDS, "comment.md", _queued("b"), _queued("a"), _BEHIND_GATE],
+        ),
+        (
+            [],
+            [],
+            {"behind": _ONE_BEHIND, "plan_result": "skipped"},
+            [_HOLDS, "comment.md", _queued("a"), _BEHIND_GATE],
+        ),
+        (
+            ["a"],
+            ["a", "b"],
+            {"plan_result": "failure"},
+            [_HOLDS, "held.md", ("failure", _B_MISSING)],
+        ),
+        (
+            [],
+            ["b"],
+            {"behind": _ONE_BEHIND, "plan_result": "skipped", "detect_result": "failure"},
+            [
+                _HOLDS,
+                "held.md",
+                (
+                    "failure",
+                    (
+                        "change detection did not succeed (failure); fix the shipmate / plan / "
+                        "detect job before merging"
+                    ),
+                ),
+            ],
+        ),
+        (
+            [],
+            [],
+            {
+                "behind": "",
+                "plan_result": "skipped",
+                "detect_result": "skipped",
+                "is_draft": "true",
+                "planned_cells": "",
+                "planned_cell_names": "",
+            },
+            [
+                (
+                    "pending",
+                    (
+                        "the pull request was a draft when this run started, so nothing was "
+                        "planned; comment `shipmate plan`, or mark it ready"
+                    ),
+                )
+            ],
+        ),
+        ([], [], {"plan_result": "skipped"}, [("success", "no pending applies for this PR")]),
+        (
+            ["a", "a"],
+            ["a", "b"],
+            {"planned_cell_names": "not json"},
+            [_HOLDS, "comment.md", _queued("a"), _queued("a"), _WAITING],
+        ),
+    ],
+    ids=[
+        "every-cell",
+        "mixed",
+        "all-behind",
+        "plan-failed",
+        "detect-failed",
+        "draft",
+        "empty",
+        "unreadable-names",
+    ],
+)
+def test_the_planned_names_hold_no_other_run(tmp_path, cells, names, inputs, writes):
+    """The whole writes of a run whose planned cells each left a summary, or that ends for
+    another reason first. A run whose planned names do not read is judged by the count alone.
+
+    Mutations: count a behind cell as planned (`missing` over `names` plus the behind rows) --
+    `mixed` and `all-behind` red; return on a gap in `pending-checks` without the `WITHHELD`
+    exit -- `detect-failed` red; hold on unreadable names -- `unreadable-names` red."""
+    assert _run_action(tmp_path, cells, names, **inputs) == writes

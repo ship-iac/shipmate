@@ -290,10 +290,10 @@ def test_an_unset_pull_request_number_refuses(tmp_path, monkeypatch):
 def test_the_publishing_step_hands_the_script_exactly_these_names():
     """The whole `env:` of the summary step running pending-checks. Mutations: drop
     `SHIPMATE_PR_NUMBER` from it -- red; drop `SHIPMATE_APP_ID` -- red; drop
-    `SHIPMATE_PLANNED_CELLS` -- red; rebind or drop `GH_TOKEN` -- red; drop `SHIPMATE_APP_SLUG`
-    or read it from `steps.plantoken` -- red; drop `SHIPMATE_BEHIND` -- red; drop
-    `SHIPMATE_DETECT_RESULT` or bind it to `inputs.plan-result` -- red; drop `SHIPMATE_BASE_REF` or
-    bind it to `inputs.head-ref` -- red."""
+    `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_PLANNED_CELLS_NAMES` -- red; rebind or drop `GH_TOKEN`
+    -- red; drop `SHIPMATE_APP_SLUG` or read it from `steps.plantoken` -- red; drop
+    `SHIPMATE_BEHIND` -- red; drop `SHIPMATE_DETECT_RESULT` or bind it to `inputs.plan-result` --
+    red; drop `SHIPMATE_BASE_REF` or bind it to `inputs.head-ref` -- red."""
     (step,) = [
         s
         for s in action_yaml("summary")["runs"]["steps"]
@@ -307,6 +307,7 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
         "SHIPMATE_DETECT_RESULT": "${{ inputs.detect-result }}",
         "SHIPMATE_PLAN_RESULT": "${{ inputs.plan-result }}",
         "SHIPMATE_PLANNED_CELLS": "${{ inputs.planned-cells }}",
+        "SHIPMATE_PLANNED_CELLS_NAMES": "${{ inputs.planned-cell-names }}",
         "SHIPMATE_BEHIND": "${{ inputs.behind }}",
         "SHIPMATE_BASE_REF": "${{ inputs.base-ref }}",
         "SHIPMATE_APP_SLUG": "${{ steps.token.outputs.app-slug }}",
@@ -683,6 +684,41 @@ def test_a_failed_plan_job_publishes_nothing_and_warns(tmp_path, monkeypatch, ca
     _main(tmp_path, monkeypatch, plan_result="failure")
     out, err = capsys.readouterr()
     assert (out, err) == ("", f"::warning::this run publishes no apply check: {PLAN_FAILED}\n")
+
+
+def _names(*slugs):
+    return json.dumps([{"environment": "dev", "stack": f"stacks/{s}"} for s in slugs])
+
+
+def test_a_planned_cell_with_no_summary_publishes_nothing_whatever_the_count(
+    tmp_path, monkeypatch, capsys
+):
+    """Two summaries for two planned cells, but not of the same cells. Mutation: drop `missing`
+    from the `evidence_gap` call -> both bodies are printed."""
+    monkeypatch.setenv("SHIPMATE_PLANNED_CELLS_NAMES", _names("c0", "c9"))
+    _main(tmp_path, monkeypatch)
+    assert capsys.readouterr() == (
+        "",
+        (
+            "::warning::this run publishes no apply check: shipmate / plan / dev / stacks/c9 has "
+            "no plan summary; fix its plan or re-plan\n"
+        ),
+    )
+
+
+@pytest.mark.parametrize("raw", ["", "not json", '[{"stack": "stacks/c9"}]', "null"])
+def test_unreadable_planned_names_are_judged_by_the_count(tmp_path, monkeypatch, capsys, raw):
+    """Stdout is the JSONL of bodies, so nothing else may be printed on it; the comment build
+    warns about the value. Mutations: drop `or []` after `cell_names` -> a `TypeError`; take the
+    names from `summary-comment._missing`, which prints its warning on stdout -> an extra line."""
+    monkeypatch.setenv("SHIPMATE_PLANNED_CELLS_NAMES", raw)
+    _main(tmp_path, monkeypatch)
+    out, err = capsys.readouterr()
+    assert [json.loads(line)["name"] for line in out.splitlines()] == [
+        "shipmate / apply / dev / stacks/c0",
+        "shipmate / apply / dev / stacks/c1",
+    ]
+    assert err == ""
 
 
 def test_an_empty_run_with_no_count_publishes_nothing_silently(tmp_path, monkeypatch, capsys):
