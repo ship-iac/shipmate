@@ -30,6 +30,7 @@ from _loader import (
 _ACTION_FILE = ACTIONS / "comment-ops" / "action.yml"
 _ACTION = _ACTION_FILE.read_text(encoding="utf-8")
 _SUMMARY_ACTION = (ACTIONS / "summary" / "action.yml").read_text(encoding="utf-8")
+_PLAN_DOCTOR_ACTION = (ACTIONS / "plan-doctor" / "action.yml").read_text(encoding="utf-8")
 _MANIFEST_PERMISSIONS = json.loads((ENGINE / "app" / "manifest.json").read_text(encoding="utf-8"))[
     "default_permissions"
 ]
@@ -71,45 +72,51 @@ def test_bot_authored_comments_are_ignored():
 
 #: The SHIPMATE_* names doctor reads that no action supplies: the workflow step that runs the
 #: action sets them from the `job` context, which no composite action can read
-#: (test_neither_doctor_step_passes_the_engine_repo).
+#: (test_no_doctor_step_passes_the_engine_repo).
 _NOT_SUPPLIED = {"SHIPMATE_ENGINE_REPO", "SHIPMATE_ENGINE_SHA"}
+#: Read in every mode and supplied by `actions/plan-doctor` alone: comment-ops has no planned
+#: list, so its report reads the environments from the downloaded cell summaries.
+_PLAN_ONLY = {"SHIPMATE_CELLS"}
 
 
 def test_doctor_step_supplies_every_env_var_doctor_reads():
     """comment-ops' doctor steps must supply every SHIPMATE_* name `doctor` reads at all (subscript
-    or .get), report mode's full env contract."""
+    or .get) but `_PLAN_ONLY`, report mode's full env contract."""
     src = (SCRIPTS / "doctor").read_text(encoding="utf-8")
     read = set(re.findall(r"os\.environ(?:\.get)?[\[(]['\"](SHIPMATE_[A-Z_]+)['\"]", src))
-    assert read >= _NOT_SUPPLIED, "exemption names a variable doctor no longer reads"
-    for name in read - _NOT_SUPPLIED:
+    exempt = _NOT_SUPPLIED | _PLAN_ONLY
+    assert read >= exempt, "exemption names a variable doctor no longer reads"
+    for name in read - exempt:
         assert name in _ACTION, name
 
 
-def test_summary_action_supplies_every_env_var_doctor_requires_in_annotate_mode():
+def test_plan_doctor_action_supplies_every_env_var_doctor_requires_in_annotate_mode():
     """`ctx_from_env()` runs in both `annotate` and `report` mode, and a name read via subscript
     (`os.environ["SHIPMATE_..."]`, not `.get(...)`) is one annotate mode cannot run without.
-    `actions/summary` only ever drives `annotate` mode -- it has no doctor `report`/`check-ids`
-    steps of its own -- so its `env:` block must cover this required subset. It does not fold into
-    test_doctor_step_supplies_every_env_var_doctor_reads, whose full (subscript + .get) read-set of
-    `actions/comment-ops/action.yml` passes even if summary drops a name."""
+    `actions/plan-doctor` only ever drives `annotate` mode -- it has no doctor
+    `report`/`check-ids` steps of its own -- so its `env:` block must cover this required subset. It
+    does not fold into test_doctor_step_supplies_every_env_var_doctor_reads, whose full (subscript
+    + .get) read-set of `actions/comment-ops/action.yml` passes even if plan-doctor drops a
+    name."""
     src = (SCRIPTS / "doctor").read_text(encoding="utf-8")
     required = set(re.findall(r"os\.environ\[['\"](SHIPMATE_[A-Z_]+)['\"]\]", src))
     assert required, "expected at least one required SHIPMATE_* read in doctor"
     for name in required:
-        assert name in _SUMMARY_ACTION, name
+        assert name in _PLAN_DOCTOR_ACTION, name
 
 
-def test_neither_doctor_step_passes_the_engine_repo():
+def test_no_doctor_step_passes_the_engine_repo():
     """`github.action_repository` is empty for a `$/` action, so passing it fed doctor an empty
     slug and degraded the pin probe to "not verified" on both paths. The calling step supplies
     the slug and commit from the `job` context instead
     (test_engine_self_reference.py::test_the_doctor_steps_pass_the_engine_repository); an action
     setting either variable would shadow the step's value.
-    Mutations: add `SHIPMATE_ENGINE_REPO:` back to either action; add `SHIPMATE_ENGINE_SHA:` to
-    either action."""
+    Mutations: add `SHIPMATE_ENGINE_REPO:` back to any of the three actions; add
+    `SHIPMATE_ENGINE_SHA:` to any."""
     for name in _NOT_SUPPLIED:
         assert name not in _ACTION, name
         assert name not in _SUMMARY_ACTION, name
+        assert name not in _PLAN_DOCTOR_ACTION, name
 
 
 def test_the_rendered_report_reaches_the_job_summary_before_the_comment_post():
@@ -226,13 +233,62 @@ def test_a_failed_reaction_does_not_fail_the_authorized_command(tmp_path):
     )
 
 
-def test_summary_doctor_step_reads_the_head_sha_it_was_given():
+def test_plan_doctor_hands_doctor_exactly_these_env_vars():
     """annotate mode must probe the same commit the plan ran on: without SHIPMATE_HEAD_SHA the pin
     probe's contents reads fall back to the default branch, where a pin bump on this PR is not
-    visible yet."""
-    steps = _SUMMARY_ACTION.split("\n    - name:")
-    block = next(s for s in steps if "SHIPMATE_DOCTOR_MODE: annotate" in s)
-    assert "SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}" in block
+    visible yet.
+
+    Mutations: drop `SHIPMATE_HEAD_SHA`; drop `SHIPMATE_CELLS`; read `SHIPMATE_PUBLIC_TOKEN` from
+    `inputs.token`."""
+    assert step_by("plan-doctor", id="doctor")["env"] == {
+        "GH_TOKEN": "${{ inputs.token }}",
+        "SHIPMATE_DOCTOR_MODE": "annotate",
+        "SHIPMATE_CELLS": "${{ inputs.cells }}",
+        "SHIPMATE_GITHUB_VARS": "${{ inputs.github-vars }}",
+        "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
+        "SHIPMATE_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+        "SHIPMATE_HEAD_SHA": "${{ inputs.head-sha }}",
+        "SHIPMATE_PUBLIC_TOKEN": "${{ github.token }}",
+    }
+
+
+def test_plan_doctor_declares_its_inputs_and_outputs():
+    """An undeclared input reads empty with only a warning, and so does an output nobody maps:
+    the comment would then count no doctor warning.
+
+    Mutations: delete the `cells` input; map `warned` to `steps.doctor.outputs.warnings`."""
+    doc = action_yaml("plan-doctor")
+    for entry in [*doc["inputs"].values(), *doc["outputs"].values()]:
+        entry.pop("description")
+    assert doc["inputs"] == {
+        "token": {"required": True},
+        "cells": {"required": False, "default": ""},
+        "app-id": {"required": True},
+        "github-vars": {"required": False, "default": ""},
+        "head-sha": {"required": True},
+    }
+    assert doc["outputs"] == {
+        "warned": {"value": "${{ steps.doctor.outputs.warned }}"},
+        "warnings": {"value": "${{ steps.doctor.outputs.warnings }}"},
+    }
+
+
+def test_summary_calls_plan_doctor_exactly():
+    """No `cells`: the summary has the cell summaries on disk and doctor reads those.
+
+    Mutations: drop `github-vars`, which doctor's table read then refuses on; pass `cells`; drop
+    the `if:`."""
+    assert step_by("summary", id="doctor") == {
+        "uses": "$/actions/plan-doctor",
+        "if": "${{ steps.hold.outputs.superseded != 'true' }}",
+        "id": "doctor",
+        "with": {
+            "token": "${{ steps.token.outputs.token }}",
+            "app-id": "${{ inputs.app-id }}",
+            "github-vars": "${{ inputs.github-vars }}",
+            "head-sha": "${{ inputs.head-sha }}",
+        },
+    }
 
 
 #: The gather step's whole env, hand-written. The listing and the annotations read with the App
@@ -1381,16 +1437,16 @@ def test_both_verb_steps_bind_shipmate_verb_to_the_parsed_route():
 def test_exactly_the_table_readers_receive_the_callers_variables():
     """`gate-config` and every `doctor` probe run read `.github/shipmate-config.yml` through
     `parse_table`, which refuses a file holding a variable reference when
-    `SHIPMATE_GITHUB_VARS` is absent. Selected over every step of both actions, so a further
-    holder fails too.
+    `SHIPMATE_GITHUB_VARS` is absent. Selected over every step of the three actions, so a
+    further holder fails too.
 
     Mutations: drop `SHIPMATE_GITHUB_VARS` from `Resolve gate configuration`'s `env:`, or from
-    `actions/summary`'s doctor step; give it back to the auto dispatch decision, which reads
+    `actions/plan-doctor`'s doctor step; give it back to the auto dispatch decision, which reads
     `detect`'s `auto_envs` instead of the table.
     """
     bound = {
         (action, s["name"]): s["env"]["SHIPMATE_GITHUB_VARS"]
-        for action in ("comment-ops", "summary")
+        for action in ("comment-ops", "summary", "plan-doctor")
         for s in action_steps(action)
         if "SHIPMATE_GITHUB_VARS" in (s.get("env") or {})
     }
@@ -1401,7 +1457,7 @@ def test_exactly_the_table_readers_receive_the_callers_variables():
             "Doctor: render and post the report comment",
         ): "${{ inputs.github-vars }}",
         (
-            "summary",
+            "plan-doctor",
             "Doctor: settings-drift warnings (annotations only, never blocks)",
         ): "${{ inputs.github-vars }}",
     }

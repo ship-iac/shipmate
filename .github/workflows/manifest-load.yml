@@ -87,6 +87,8 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/plan-defer@main
       - if: false
+        uses: ship-iac/shipmate/actions/plan-doctor@main
+      - if: false
         uses: ship-iac/shipmate/actions/post-merge-detect@main
       - if: false
         uses: ship-iac/shipmate/actions/pr-facts@main

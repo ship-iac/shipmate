@@ -722,8 +722,7 @@ LATER_STEP_IFS = {
     "Mirror this run's per-cell plan checks onto the head": (
         "${{ inputs.on-demand == 'true' && steps.hold.outputs.superseded != 'true' }}"
     ),
-    "$/actions/python-yaml": NOT_SUPERSEDED,
-    "Doctor: settings-drift warnings (annotations only, never blocks)": NOT_SUPERSEDED,
+    "$/actions/plan-doctor": NOT_SUPERSEDED,
     "Mark cells another pull request holds": (
         "${{ steps.hold.outputs.superseded != 'true' && inputs.planned-cell-names != '' }}"
     ),

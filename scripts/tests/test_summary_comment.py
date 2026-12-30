@@ -1578,13 +1578,9 @@ def test_doctor_runs_before_the_build_and_the_upsert():
     Mutation: drop the `warnings=0` echo -- red.
     Mutation: move the doctor step after `Build comment + gate state` -- red.
     Mutation: rename the step's `id: doctor` -- red."""
-    doctor = step_by(
-        "summary", name="Doctor: settings-drift warnings (annotations only, never blocks)"
-    )
-    assert doctor["id"] == "doctor"
-    assert run_lines(doctor) == _DOCTOR_RUN
-    names = [s.get("name") for s in action_steps("summary")]
-    assert names.index(doctor["name"]) < names.index("Build comment + gate state")
+    assert run_lines(step_by("plan-doctor", id="doctor")) == _DOCTOR_RUN
+    ids = [s.get("id") for s in action_steps("summary")]
+    assert ids.index("doctor") < ids.index("build") < ids.index("upsert")
 
 
 def _run_main(tmp_path, monkeypatch, cells, stdin=""):

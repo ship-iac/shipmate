@@ -56,6 +56,7 @@ _TABLE_READERS = (
     "unlock-detect",
     "comment-ops",
     "summary",
+    "plan-doctor",
 )
 
 #: The whole detect steps no other guard pins whole, by workflow and action. `apply-run.yml`'s one
@@ -186,8 +187,8 @@ def test_every_table_reader_declares_the_variables_input(action):
     input would arrive empty and every reference would refuse as unset. Description aside,
     the whole entry.
 
-    Mutation: delete the `github-vars:` input block from `apply-detect`, `comment-ops` or
-    `summary`.
+    Mutation: delete the `github-vars:` input block from `apply-detect`, `comment-ops`,
+    `summary` or `plan-doctor`.
     """
     doc = action_yaml(action)
     declared = dict(doc["inputs"].get("github-vars") or {})

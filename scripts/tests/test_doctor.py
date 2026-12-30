@@ -122,6 +122,51 @@ def test_ctx_from_env_missing_cells_dir_yields_empty_envs(monkeypatch, tmp_path)
     assert ctx["envs"] == set()
 
 
+@pytest.mark.parametrize(
+    ("planned", "envs"),
+    [
+        (None, {"from-files"}),
+        ("", {"from-files"}),
+        (
+            json.dumps(
+                [
+                    {"stack": "stacks/a", "environment": "dev"},
+                    {"stack": "stacks/b", "environment": "dev"},
+                    {"stack": "stacks/a", "environment": "prod"},
+                ]
+            ),
+            {"dev", "prod"},
+        ),
+        (json.dumps([{"stack": "stacks/a", "environment": ""}]), set()),
+        ("[]", set()),
+        ("not json", set()),
+        (json.dumps([{"stack": "stacks/a", "environment": 7}]), set()),
+    ],
+    ids=["unset", "empty", "planned", "no-name", "no-cell", "not-json", "wrong-type"],
+)
+def test_ctx_from_env_takes_the_environments_from_the_planned_cells(
+    monkeypatch, tmp_path, planned, envs
+):
+    """A set, non-empty `SHIPMATE_CELLS` names the environments, beside a cell summary of
+    another one. An unreadable value names none, never the files'.
+
+    Mutations: read the files whatever `SHIPMATE_CELLS` holds -- `planned` red; read
+    `SHIPMATE_CELLS` when it is unset or empty -- `unset` and `empty` red; fall back to the
+    files when the value names no environment -- the last four red; keep an empty name --
+    `no-name` red."""
+    cell = tmp_path / "cell-summary.from-files.app"
+    cell.mkdir()
+    (cell / "cell.json").write_text('{"environment": "from-files"}', encoding="utf-8")
+    monkeypatch.setenv("GITHUB_REPOSITORY", _REPO)
+    monkeypatch.setenv("SHIPMATE_APP_ID", _APP_ID)
+    monkeypatch.setenv("SHIPMATE_DEFAULT_BRANCH", _BRANCH)
+    monkeypatch.setenv("SHIPMATE_CELLS_DIR", str(tmp_path))
+    monkeypatch.delenv("SHIPMATE_CELLS", raising=False)
+    if planned is not None:
+        monkeypatch.setenv("SHIPMATE_CELLS", planned)
+    assert doctor.ctx_from_env()["envs"] == envs
+
+
 def test_declared_envs_skips_malformed_cell_json(tmp_path):
     # Plausible after a partial `gh run download` (one of gatherdoc's degrade
     # paths) -- must be skipped, not raise and red the render step.

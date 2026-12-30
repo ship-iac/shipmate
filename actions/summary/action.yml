@@ -336,38 +336,14 @@ runs:
           fi
         done < mirror.jsonl
 
-    - uses: $/actions/python-yaml
-      if: ${{ steps.hold.outputs.superseded != 'true' }}
-
-    - name: "Doctor: settings-drift warnings (annotations only, never blocks)"
+    - uses: $/actions/plan-doctor
       if: ${{ steps.hold.outputs.superseded != 'true' }}
       id: doctor
-      shell: bash
-      env:
-        GH_TOKEN: ${{ steps.token.outputs.token }}
-        SHIPMATE_DOCTOR_MODE: annotate
-        SHIPMATE_GITHUB_VARS: ${{ inputs.github-vars }}
-        SHIPMATE_APP_ID: ${{ inputs.app-id }}
-        SHIPMATE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        # The pin probe reads the workflow files here; the default branch would not show this
-        # pull request's pin bump, and doctor would report the pin stale on the run that fixes it.
-        SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}
-        # The engine-pin probe's release read: the App token is scoped to the consumer repo, and
-        # the workflow token can read the public engine repo. `github.token` resolves inside a
-        # composite action, so this needs no consumer input.
-        SHIPMATE_PUBLIC_TOKEN: ${{ github.token }}
-      run: |
-        set -euo pipefail
-        # doctor writes whole ::warning::/::notice:: lines, catted through unmodified so no shell
-        # reconstruction can mangle them, and writes its own `warned` (the upsert reads it) and
-        # `warnings` (the comment counts it).
-        if python3 "$GITHUB_ACTION_PATH/../../scripts/doctor" > doctor.txt; then
-          cat doctor.txt
-        else
-          echo "::warning::doctor probes errored; settings-drift check skipped"
-          echo "warned=false" >> "$GITHUB_OUTPUT"
-          echo "warnings=0" >> "$GITHUB_OUTPUT"
-        fi
+      with:
+        token: ${{ steps.token.outputs.token }}
+        app-id: ${{ inputs.app-id }}
+        github-vars: ${{ inputs.github-vars }}
+        head-sha: ${{ inputs.head-sha }}
 
     - name: Mark cells another pull request holds
       # Empty names (build-matrix refused, detect skipped) plan no cell, so there is nothing to

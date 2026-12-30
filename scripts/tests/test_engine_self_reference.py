@@ -22,7 +22,7 @@ LOCAL_PREFIX = "$/actions/"
 REMOTE_PREFIX = "ship-iac/shipmate/"
 #: Composite actions today. Hand-written: the two tests globbing `actions/*/action.yml` assert
 #: nothing at all if that glob matches nothing.
-ACTION_COUNT = 45
+ACTION_COUNT = 46
 SHA_PIN = re.compile(r"ship-iac/shipmate/[^@\s'\"]+@[0-9a-f]{40}")
 
 
@@ -174,6 +174,7 @@ def test_composite_actions_reach_nested_actions_through_the_local_path_only():
     assert local == {
         local_action("auto-dispatch"),
         local_action("cell-init"),
+        local_action("plan-doctor"),
         local_action("python-yaml"),
         local_action("verify-app-key"),
     }
@@ -214,6 +215,7 @@ LOCAL_ACTIONS = {
     "outcome-reply",
     "plan-cell",
     "plan-defer",
+    "plan-doctor",
     "pr-facts",
     "pre-apply",
     "python-yaml",

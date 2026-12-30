@@ -19,6 +19,7 @@ from _loader import (
     bash_only,
     load_script,
     read_calls,
+    step_by,
     usable_bash,
     write_stub,
 )
@@ -145,18 +146,17 @@ def test_the_detect_actions_install_first(action):
     assert action_steps(action)[0] == {"uses": _USES}
 
 
-def test_summary_installs_directly_before_doctor_and_its_gate_step_skips_when_superseded_or_moved():
-    """A failing step before `Create/refresh gate` would skip it, and the install never fails.
-    The install skips only on a superseded run, the gate also on a moved or retargeted upsert;
-    both write nothing. Mutations: move the step after `Doctor`; add
-    `&& inputs.on-demand == 'true'` to the gate step's `if:`; `&&` -> `||` in it."""
-    not_superseded = "${{ steps.hold.outputs.superseded != 'true' }}"
-    steps = action_steps("summary")
-    names = [s.get("name") for s in steps]
-    doctor = names.index("Doctor: settings-drift warnings (annotations only, never blocks)")
-    assert steps[doctor - 1] == {"uses": _USES, "if": not_superseded}
-    gate = steps[names.index("Create/refresh gate")]
-    assert gate["if"] == (
+def test_plan_doctor_installs_directly_before_doctor():
+    """Mutations: move the step after `Doctor`; delete it."""
+    install, doctor = action_steps("plan-doctor")
+    assert install == {"uses": _USES}
+    assert doctor["name"] == "Doctor: settings-drift warnings (annotations only, never blocks)"
+
+
+def test_the_summary_gate_step_skips_when_superseded_or_moved():
+    """Mutations: add `&& inputs.on-demand == 'true'` to the gate step's `if:`; `&&` -> `||` in
+    it."""
+    assert step_by("summary", name="Create/refresh gate")["if"] == (
         "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
         "steps.upsert.outputs.result != 'retargeted' && "
         "steps.upsert.outputs.result != 'closed' }}"
@@ -191,7 +191,7 @@ def test_exactly_the_actions_that_parse_yaml_install_it():
         "apply-detect",
         "post-merge-detect",
         "unlock-detect",
-        "summary",
+        "plan-doctor",
         "auto-dispatch",
         "comment-ops",
         "setup",
