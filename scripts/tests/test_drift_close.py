@@ -5,10 +5,10 @@ environment does not match git; a dropped re-read leaves a push on a closed pull
 """
 
 import json
-import re
 
 import _shipmate
 import pytest
+from _detect_fixtures import plan_listing_urls
 from _loader import (
     action_steps,
     action_yaml,
@@ -86,11 +86,12 @@ def _apply_run(id_, *, pr=7, verb="apply", actor=_BOT):
 
 class _GitHub:
     """A `run` answering each `gh` call from its fields and recording every call but the reads.
-    `pulls` are the pull request's successive reads, the last one repeated. `runs` is the
-    `in_progress` listing, whose `total_count` is `total`, by default its length. A call holding a
-    string of `fail` exits non-transiently. `refs` is the drift branch's listing, `answer` what
-    `updateRefs` prints, each item of a list once and the last repeated, `sent` each body it was
-    sent. `static[_BASED]` lists the open pull requests on the drift branch as a base."""
+    `pulls` are the pull request's successive reads, the last one repeated. `runs` is the recent
+    runs' listing, whose `total_count` is `total`, by default its length; the older runs' listings
+    are empty. A call holding a string of `fail` exits non-transiently. `refs` is the drift
+    branch's listing, `answer` what `updateRefs` prints, each item of a list once and the last
+    repeated, `sent` each body it was sent. `static[_BASED]` lists the open pull requests on the
+    drift branch as a base."""
 
     def __init__(self):
         self.pulls, self.gates = [_pull()], [_gate()]
@@ -110,8 +111,8 @@ class _GitHub:
             return self.static[args[2]]
         if args[2:4] == ["--paginate", f"repos/{_REPO}/commits/{_HEAD}/statuses?per_page=100"]:
             return "".join(json.dumps(g) + "\n" for g in self.gates)
-        if listed := re.search(r"/shipmate\.yml/runs\?.*status=(\w+)", args[2]):
-            rows = self.runs if listed[1] == "in_progress" else []
+        if args[2] in (listings := plan_listing_urls(_REPO)):
+            rows = self.runs if args[2] == listings[0] else []
             total = len(rows) if self.total is None or not rows else self.total
             return json.dumps({"total_count": total, "workflow_runs": rows})
         if args[2] == f"repos/{_REPO}/git/matching-refs/heads/{_REF}":
@@ -119,6 +120,7 @@ class _GitHub:
         if args == ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"]:
             self.sent.append(json.loads(stdin)["variables"])
             return self._updated()
+        assert "-f" in args, f"unexpected read: {args}"
         self.writes.append(args)
         return "{}"
 
