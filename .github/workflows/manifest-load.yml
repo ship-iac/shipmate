@@ -33,6 +33,8 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/apply-detect@main
       - if: false
+        uses: ship-iac/shipmate/actions/apply-early@main
+      - if: false
         uses: ship-iac/shipmate/actions/apply-pr-read@main
       - if: false
         uses: ship-iac/shipmate/actions/apply-queue@main

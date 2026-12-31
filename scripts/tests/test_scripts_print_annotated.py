@@ -18,6 +18,7 @@ SCRIPTS_EXPECTED = [
     "apply-comment",
     "apply-complete",
     "apply-detect",
+    "apply-early",
     "apply-end",
     "apply-gate",
     "apply-queue",

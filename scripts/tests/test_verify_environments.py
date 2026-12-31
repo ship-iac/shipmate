@@ -420,7 +420,7 @@ POLICY_WAVES = {
 def test_a_binding_with_no_branch_policy_fails_the_run_naming_every_one(tmp_path):
     """A plan environment with no policy is not a binding here, so it is not named.
 
-    Mutation: delete the `is None` refusal in `main` -- the non-custom refusal names them
+    Mutation: delete the `is None` refusal in `verify` -- the non-custom refusal names them
     instead, red."""
     listing = _listing(
         ["dev-eu-plan", "dev-eu-apply", "prod", "stg-apply"],
@@ -433,7 +433,7 @@ def test_a_binding_with_no_branch_policy_fails_the_run_naming_every_one(tmp_path
 
 @bash_only
 def test_a_custom_policy_passes(tmp_path):
-    """Mutation: refuse a custom policy (`if custom_branch_policy(...)` in `main`) -- red."""
+    """Mutation: refuse a custom policy (`if custom_branch_policy(...)` in `verify`) -- red."""
     listing = _listing(["dev-eu-apply", "prod", "stg-apply"])
     proc = _run_step(tmp_path, listing, json.dumps(POLICY_WAVES))
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
