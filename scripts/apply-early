@@ -79,7 +79,7 @@ def check():
         )
     levels = map(json.loads, json.loads(os.environ["SHIPMATE_PROJECTIONS"]))
     bindings = sorted({name for level in levels for name in ve.required_bindings(level)})
-    if not bindings:
+    if not (lanes and bindings):
         raise SystemExit("the run has no cell")
     # The deadline is process-wide, so it encloses the pool, whose exit waits for every read.
     with gh_deadline(READ_LIMIT), concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
@@ -99,7 +99,8 @@ def main():
         check()
         write_outputs(early=True)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - no failure here may stop the apply
-        reason = command_data(one_line(exit_text(exc)))
+        said = "" if isinstance(exc, SystemExit) else "an input or answer could not be read: "
+        reason = command_data(one_line(said + exit_text(exc)))
         print(f"::notice::the cells start after their stage's `entry` job: {reason}")
 
 

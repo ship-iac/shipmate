@@ -13,6 +13,8 @@ ae = load_script("apply-early")
 
 LISTING = "repos/acme/demo/environments?per_page=100"
 NO_RULES = {"total_count": 0, "custom_deployment_protection_rules": []}
+#: How the reason starts when Python, not the script, stopped the check.
+UNREADABLE = "an input or answer could not be read: "
 ONE_RULE = {
     "total_count": 1,
     "custom_deployment_protection_rules": [{"id": 3, "enabled": True, "app": {"slug": "x"}}],
@@ -115,7 +117,8 @@ def early(gh, monkeypatch, tmp_path, capsys):
             return None
         prefix = "::notice::the cells start after their stage's `entry` job: "
         assert out.startswith(prefix) and out.count("\n") == 1, out
-        return out.removeprefix(prefix).removesuffix("\n")
+        reason = out.removeprefix(prefix).removesuffix("\n")
+        return UNREADABLE if reason.startswith(UNREADABLE) else reason
 
     return call
 
@@ -168,7 +171,7 @@ UNREAD = "GitHub Environment `prod` shows no list of protection rules"
         (_listed(*ENVS[:2], _env("prod", protection_rules={}), ENVS[3]), UNREAD),
         (
             _listed(*ENVS[:2], _env("prod", protection_rules=["x"]), ENVS[3]),
-            "AttributeError(\"'str' object has no attribute 'get'\")",
+            UNREADABLE,
         ),
         (
             _listed(
@@ -182,8 +185,8 @@ UNREAD = "GitHub Environment `prod` shows no list of protection rules"
             _listed(*ENVS[:3], _env("shipmate-engine", protection_rules=[{"type": "x"}])),
             "GitHub Environment `shipmate-engine` has protection rules: x",
         ),
-        ([], "AttributeError(\"'list' object has no attribute 'get'\")"),
-        ({"environments": ENVS}, "KeyError('total_count')"),
+        ([], UNREADABLE),
+        ({"environments": ENVS}, UNREADABLE),
     ],
     ids=[
         "no-engine",
@@ -231,9 +234,15 @@ def test_a_binding_verify_environments_refuses_is_not_early(gh, early, listing, 
     assert list(gh.asked) == [LISTING]
 
 
-def test_a_run_without_a_cell_is_not_early(gh, early):
-    """Mutation: drop the check of the bindings."""
-    assert early([], []) == "the run has no cell"
+@pytest.mark.parametrize(
+    ("lanes", "projections"),
+    [([_lane(1)], []), ([], None), ({}, None)],
+    ids=["no-level", "no-lane", "lane-mapping"],
+)
+def test_a_run_without_a_cell_is_not_early(gh, early, lanes, projections):
+    """No lane beside levels would count 0 runners. Mutations: drop the check of the bindings; of
+    the lanes."""
+    assert early(lanes, projections) == "the run has no cell"
     assert gh.asked == {}
 
 
@@ -271,7 +280,7 @@ _READ_FAILED = f"command failed (1): gh api {_rules_path('prod')} | "
         ("gh: Forbidden (HTTP 403)", _READ_FAILED + "gh: Forbidden (HTTP 403)"),
         ("gh: Bad Gateway (HTTP 502)", _READ_FAILED + "gh: Bad Gateway (HTTP 502)"),
         ("gh: 50%\n::error::x", _READ_FAILED + "gh: 50%25 | ::error::x"),
-        (b"<html>", "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"),
+        (b"<html>", UNREADABLE),
     ],
     ids=["403", "502", "two-lines", "not-json"],
 )
@@ -325,13 +334,13 @@ def test_an_environment_name_is_quoted_in_the_path(gh, early):
 
 
 @pytest.mark.parametrize(
-    ("lanes", "projections", "error"),
-    [([{}], None, "KeyError"), ([_lane()], None, "ValueError"), (None, ["{"], "JSONDecodeError")],
+    ("lanes", "projections"),
+    [([{}], None), ([_lane()], None), (None, ["{"])],
     ids=["no-counts", "no-stage", "no-json"],
 )
-def test_an_unreadable_input_is_not_early(gh, early, lanes, projections, error):
-    """Mutation: catch `SystemExit` alone."""
-    assert early(lanes, projections).startswith(f"{error}(")
+def test_an_unreadable_input_is_not_early(gh, early, lanes, projections):
+    """Mutations: catch `SystemExit` alone; drop the phrase."""
+    assert early(lanes, projections) == UNREADABLE
     assert gh.asked == {}
 
 
