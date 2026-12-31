@@ -720,8 +720,8 @@ the head (§Plan comment).
   cell binds the environment. `apply-run.yml`'s `detect` checks the environments of every
   level before it lets cells start early (§Fan-out, Early cells), so before any of them
   binds one, and each stage's `entry` checks again before the release. The check in
-  `detect` refuses nothing: when it fails, the cells start after `entry`, whose own
-  pre-flight refuses.
+  `detect` refuses nothing: when it fails, the cells start after `entry`. The pre-flights
+  above still run, and refuse when the problem persists.
 
   The pre-flight takes the GitHub Environment
   each cell it covers binds, lists the repository's environments once,
@@ -4579,8 +4579,9 @@ App key and why a pull request's own code cannot reach it.
   - A cell whose stage is not released fails without applying, so its job is red:
     when `entry-beside` refuses, fails or is cancelled, or when no release came
     within 10 minutes. It also fails when the run's jobs could not be read five
-    times in a row. No later step applies it: comment `shipmate apply` again. The
-    result comment shows it `not attempted`. Its apply check
+    times in a row. No later step applies it: comment the same apply command
+    again; after an automatic apply, comment `shipmate apply`, which can also apply
+    other environments' pending cells. The result comment shows it `not attempted`. Its apply check
     returns to `queued`, titled `Failed: ...` (§Apply check lifecycle), when the
     release began or when `entry-beside` failed before its first step ended.
     Otherwise the run leaves the check as it was.

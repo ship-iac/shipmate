@@ -683,16 +683,17 @@ reply points at the run's log: whenever the reply or any annotation is cut, the
 A cell's `apply` job is red at its step `Wait for the stage's release`, and the cell did
 not apply. Only a cell that starts early has this step
 ([`../CONTRACT.md`](../CONTRACT.md) §Fan-out, Early cells). Every error ends
-``, so <env> / <stack> did not apply. Other cells may have applied. Comment
-`shipmate apply` again.``
+``, so <env> / <stack> did not apply. Other cells may have applied. Comment the same command again; after an automatic apply, comment `shipmate apply`, which can also apply other environments' pending cells.``
+"Repeat the command" below means that: the same command, its environment included, or
+`shipmate apply` after an automatic apply.
 
 | The error starts | Cause | Do |
 | --- | --- | --- |
-| `the job <stage> / entry-beside ended without releasing the stage` | The stage's `entry-beside` job refused, failed or was cancelled before its release, so each cell of the stage is red. | Fix what that job's log names, not the cells. The result comment's fence can hold the same text. Then comment `shipmate apply`. |
+| `the job <stage> / entry-beside ended without releasing the stage` | The stage's `entry-beside` job refused, failed or was cancelled before its release, so each cell of the stage is red. | Fix what that job's log names, not the cells. The result comment's fence can hold the same text. Then repeat the command. |
 | `the step 'Release the stage' of <stage> / entry-beside ended with '<conclusion>'` | The release failed or was cancelled part way. | As above. |
-| `the stage was not released within 600 s` | `entry-beside` waited for a runner, was still working, or lost its runner. GitHub takes about 35 minutes to end a job that lost its runner. | Wait until the run ends, then comment `shipmate apply`. |
-| `the run's jobs could not be read 5 times in a row` | GitHub did not answer. | Comment `shipmate apply` once the run ended. |
-| `the job <stage> / entry-beside is listed twice`, `the job <stage> / entry-beside lists the step 'Release the stage' twice`, `this job is listed as '<name>', which is no cell of a stage`, or `wait-release needs <what>` | The cell could not find the job that releases it. | Comment `shipmate apply` once the run ended. When it fails the same way, report it with the log of the cell's `apply` job. |
+| `the stage was not released within 600 s` | `entry-beside` waited for a runner, was still working, or lost its runner. GitHub takes about 35 minutes to end a job that lost its runner. | Wait until the run ends, then repeat the command. |
+| `the run's jobs could not be read 5 times in a row` | GitHub did not answer. | Repeat the command once the run ended. |
+| `the job <stage> / entry-beside is listed twice`, `the job <stage> / entry-beside lists the step 'Release the stage' twice`, `this job is listed as '<name>', which is no cell of a stage`, or `wait-release needs <what>` | The cell could not find the job that releases it. | Repeat the command once the run ended. When it fails the same way, report it with the log of the cell's `apply` job. |
 
 The red cells' apply checks return to `queued`, titled `Failed: ...`, when the release
 began or when `entry-beside` failed before its first step ended. Otherwise the run leaves
@@ -950,10 +951,10 @@ An apply run or unlock run stopped in an environment pre-flight:
 - A `shipmate unlock` run's `detect` runs the same pre-flight over the cells it
   unlocks and refuses with the same text.
 
-The refusal comes before any cell that binds the environment applies or unlocks. On an apply run whose
-cells start early, `detect` makes the same check for every level before any cell binds an
-environment, and each stage's `entry` repeats it before the release. When the check in
-`detect` fails, no cell starts early.
+The refusal comes before any cell that binds the environment applies or unlocks. On an
+apply run whose cells start early, `detect` makes the same check for every level before any
+cell binds an environment, and each stage's `entry` repeats it before the release. When the
+check in `detect` fails, no cell starts early.
 
 The error names
 every environment that pre-flight checked and the repository does not have; a
@@ -1049,11 +1050,12 @@ later applies that bind it refuse with `have no deployment branch policy`.
 
 1. Run `scripts/onboard`, which gives it a custom branch policy, and put back its
    secrets, variables and protection rules.
-2. Comment `shipmate apply`.
+2. Comment the same apply command again; after an automatic apply, comment
+   `shipmate apply`, which can also apply other environments' pending cells.
 
 An environment that lost its branch policy after `detect` read it keeps its secrets, and any
 branch can bind it. The stage's `entry` and later applies refuse with the same text. Run
-`scripts/onboard`, then comment `shipmate apply`.
+`scripts/onboard`, then comment as in step 2.
 
 An environment that gained reviewers, a wait timer or a custom rule after `detect` read it
 holds the early cell until the rule lets it go, also when the stage's `entry` refused.

@@ -43,7 +43,10 @@ MAX_ERRORS = 5
 #: The shortest pause after a read, and after a failed one.
 PAUSE = 0.5
 ERROR_PAUSE = 2
-REMEDY = "Other cells may have applied. Comment `shipmate apply` again."
+REMEDY = (
+    "Other cells may have applied. Comment the same command again; after an automatic apply, "
+    "comment `shipmate apply`, which can also apply other environments' pending cells."
+)
 
 
 def refuse(reason):

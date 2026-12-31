@@ -16,7 +16,10 @@ WAVES = "shipmate / apply / run / waves"
 STAGE = f"{WAVES} / lane 0 of 2 / L0-W1"
 BESIDE = f"{STAGE} / entry-beside"
 OWN = 77
-REMEDY = "Other cells may have applied. Comment `shipmate apply` again."
+REMEDY = (
+    "Other cells may have applied. Comment the same command again; after an automatic apply, "
+    "comment `shipmate apply`, which can also apply other environments' pending cells."
+)
 LATE = "the stage was not released within 600 s"
 #: gh's text for a 404, which no read retries.
 E404 = ("fail", "", "gh: Not Found (HTTP 404)")
