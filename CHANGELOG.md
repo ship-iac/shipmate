@@ -14,7 +14,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.77.0` in a pull request
 
 ### Added
 
-- **An apply cell starts beside its stage's `entry` job.** It installs its tools and waits for the stage's release. In our benchmark, ten applies of two chains a side, a dependency level took 42 s instead of 55 s. Cells start early on a run of at most 100 cells that needs at most 20 runners at once, on a GitHub-hosted runner named `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` or `ubuntu-26.04-arm`, when `detect` could read every environment of the run and none has required reviewers, a wait timer or a custom rule. Every other run starts its cells after `entry` (`CONTRACT.md` §Fan-out, Early cells).
+- **An apply cell starts beside its stage's `entry` job.** It installs its tools and waits for the stage's release. In our benchmark, ten applies of two chains a side, a dependency level took 42 s instead of 55 s. Cells start early on a run of at most 100 cells that needs at most 20 runners at once, on a GitHub-hosted runner named `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` or `ubuntu-26.04-arm`, when every environment of the run passes the environment check in `detect` and none has required reviewers, a wait timer or a custom rule. Every other run starts its cells after `entry` (`CONTRACT.md` §Fan-out, Early cells).
 
 ### Changed
 
@@ -26,8 +26,8 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.77.0` in a pull request
 
 ### Fixed
 
-- **A failed apply check shows the script's error in its title.** It showed the runner's `Process completed with exit code 1.`
-- **The apply checks of a stage whose `entry` lost its runner are written back.** They stayed in progress. GitHub ends such a job after about 35 minutes.
+- **The title of a failed apply check prefers the script's error to the runner's `Process completed with exit code 1.`**
+- **When `entry` loses its runner, `complete` writes back the apply checks the run left in progress.** GitHub ends such a job after about 35 minutes.
 
 ## [0.76.0] — 2026-12-31
 
