@@ -8,6 +8,27 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.77.0] — 2026-12-31
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.77.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no manual re-plan.
+
+### Added
+
+- **An apply cell starts beside its stage's `entry` job.** It installs its tools and waits for the stage's release. In our benchmark, ten applies of two chains a side, a dependency level took 42 s instead of 55 s. Cells start early on a run of at most 100 cells that needs at most 20 runners at once, on a GitHub-hosted runner named `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` or `ubuntu-26.04-arm`, when `detect` could read every environment of the run and none has required reviewers, a wait timer or a custom rule. Every other run starts its cells after `entry` (`CONTRACT.md` §Fan-out, Early cells).
+
+### Changed
+
+- **Every stage of an apply shows one more job, `entry-beside`.** One of `entry` and `entry-beside` runs, the other is skipped.
+- **When a stage is refused, its cells that started early are red instead of skipped.** They did not apply in this run. Read the log of `entry-beside` for the cause.
+- **A cell that started early gives up when its stage is not released within 10 minutes.** It did not apply. Once the run ended, comment the same apply command again; after an automatic apply, comment `shipmate apply`, which can also apply other environments' pending cells. It happens when GitHub is slow to give `entry-beside` a runner, for example while several applies fill your runners (`docs/troubleshooting.md`).
+- **Do not delete an environment or its branch policy while an apply runs.** An early cell can bind the environment before its stage refuses, and GitHub creates a deleted one again without protection. The stage still applies nothing (`CONTRACT.md` §Fan-out, Early cells).
+- **On a private repository the wait counts towards the cell's billed minutes.**
+
+### Fixed
+
+- **A failed apply check shows the script's error in its title.** It showed the runner's `Process completed with exit code 1.`
+- **The apply checks of a stage whose `entry` lost its runner are written back.** They stayed in progress. GitHub ends such a job after about 35 minutes.
+
 ## [0.76.0] — 2026-12-31
 
 Tags `d1ebec0`.
