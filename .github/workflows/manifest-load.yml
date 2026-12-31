@@ -51,6 +51,8 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/await-cells@main
       - if: false
+        uses: ship-iac/shipmate/actions/await-release@main
+      - if: false
         uses: ship-iac/shipmate/actions/base-push-plan@main
       - if: false
         uses: ship-iac/shipmate/actions/build-matrix@main

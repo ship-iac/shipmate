@@ -74,6 +74,7 @@ SCRIPTS_EXPECTED = [
     "upsert-comment",
     "verify-environments",
     "wait-cells",
+    "wait-release",
     "waves",
 ]
 

@@ -1,0 +1,23 @@
+name: shipmate await-release
+description: Wait until the cell's stage is released (scripts/wait-release). Writes nothing on GitHub. Exit 0 is "released"; any failure is one error and fails the step, and the cell must then not apply. Reads the job's GITHUB_TOKEN, which needs actions:read to list the run's jobs.
+inputs:
+  job-id:
+    description: This job's check run id (job.check_run_id), which finds the cell's lane and stage in the run's job listing.
+    required: true
+  environment:
+    description: The cell's environment.
+    required: true
+  stack:
+    description: The cell's stack path.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Wait for the release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        JOB_ID: ${{ inputs.job-id }}
+        ENV_NAME: ${{ inputs.environment }}
+        STACK: ${{ inputs.stack }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/wait-release"
