@@ -1938,7 +1938,14 @@ def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
     [
         pytest.param("failure", "refused", "skipped", {}, (False, False), id="refused"),
         pytest.param("failure", "refused", "failure", {}, (False, False), id="refused-early"),
-        pytest.param("cancelled", "refused", "skipped", {}, (False, False), id="refused-cancel"),
+        pytest.param(
+            "cancelled",
+            "refused",
+            "skipped",
+            {"cancelled()": True},
+            (False, False),
+            id="refused-cancel",
+        ),
         pytest.param("success", "releasing", "success", {}, (False, False), id="green"),
         pytest.param("success", "releasing", "failure", {}, (True, False), id="cell-failed"),
         pytest.param("success", "releasing", "cancelled", {}, (True, False), id="cell-cancelled"),
@@ -1963,6 +1970,7 @@ def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
         pytest.param(
             "skipped", "", "skipped", {"cancelled()": True}, (True, True), id="never-started"
         ),
+        pytest.param("skipped", "", "skipped", {}, (False, True), id="neither-ran"),
     ],
 )
 def test_complete_runs_and_repairs_by_the_entry_job_that_ran(
@@ -1974,7 +1982,9 @@ def test_complete_runs_and_repairs_by_the_entry_job_that_ran(
     Mutations: read only `needs.entry` in the phase, or in the results -- entry-beside cases red;
     restore the clause that skips a `cancelled` job without a phase -- lost red; drop the empty
     phase from `repair` -- lost and never-started red; drop
-    `needs.entry-beside.result != 'failure'` from it -- failed-without-phase red."""
+    `needs.entry-beside.result != 'failure'` from it -- failed-without-phase red;
+    let `cancelled()` pass a refused stage -- refused-cancel red; run on an empty phase alone --
+    neither-ran red."""
     ctx = {"cancelled()": False, "needs.cell.result": cell, "needs.cell.outputs.unwritten": ""}
     for job in ("entry", "entry-beside"):
         ctx[f"needs.{job}.result"] = result if job == ran else "skipped"

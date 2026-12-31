@@ -70,7 +70,7 @@ jobs:
             echo "::error::SHIPMATE_APP_PRIVATE_KEY reaches pull-request code in this apply job: the environment $BINDING, or a repository or organization secret, holds it; delete it there and keep the key only on shipmate-engine"
             exit 1
           fi
-      # The tools need only the versions, so an early cell installs them while it waits.
+      # The tools need only the versions, so an early cell installs them before it waits.
       - uses: $/actions/setup
         if: ${{ inputs.early }}
         with: { versions: "${{ inputs.tools }}" }
