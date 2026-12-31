@@ -8,6 +8,24 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.76.0] — 2026-12-31
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.76.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no manual re-plan.
+
+### Added
+
+- **A pull request's plan can show its result sooner.** The new job `shipmate / plan / publish` starts beside the plan cells and writes the comment, the apply checks and the final gate once every cell succeeded. In our benchmark, ten one-cell plans a side, the gate came 14 s sooner after the last cell. It takes the first automatic plan of an opened, updated, reopened, retargeted or ready pull request, except shipmate's drift pull requests, with 1 to 19 cells and no more than `max_parallel`, on a GitHub-hosted runner named `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` or `ubuntu-26.04-arm`. `shipmate / plan / summary` publishes every other plan, and any plan `publish` gave up on; otherwise it is skipped. On a private repository `publish` bills runner minutes while it waits for the cells (`CONTRACT.md` §Post-plan topology).
+
+### Changed
+
+- **An apply that runs beside an automatic plan of the same commit can report later.** Its gate refresh, and usually its result comment, wait behind `publish`, whose timeout is 20 minutes. GitHub can take about 45 minutes to end a job that lost its runner.
+- **A reply can say that an auto apply may have started.** When an auto apply is due and `summary` cannot tell whether `publish` started it, `summary` starts none and asks you to look in the Actions tab before you comment `shipmate apply` (`docs/troubleshooting.md`).
+
+### Fixed
+
+- **A planned cell without a summary holds the gate, also when the number of summaries is right.** Two summaries of one cell and none of another counted as complete.
+- **`shipmate doctor` reads the annotations of the check that ran.** A newer skipped check of the same name hid them.
+
 ## [0.75.0] — 2026-12-30
 
 Tags `c8a80e0`.
