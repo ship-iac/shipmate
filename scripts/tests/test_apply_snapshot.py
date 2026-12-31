@@ -442,13 +442,15 @@ def test_a_cell_with_only_a_check_of_another_plan_refuses_before_the_stage(recor
     assert str(exc.value) == _NONE_APP
 
 
+@pytest.mark.parametrize("mode", ["before", "applied"])
 @pytest.mark.parametrize("newer", ["behind", "newer-plan"])
-def test_a_check_published_after_detect_is_never_completed_by_the_older_apply(newer):
+def test_a_check_published_after_detect_is_never_completed_by_the_older_apply(newer, mode):
     """Detect bound plan run `PLAN_RUN`; a behind check, or a newer plan's check, of the same
     name lands before the snapshot. The wave succeeds and `apply-complete` writes only to the
     bound check's id.
 
-    Mutation: collect by name only -- the newer check's id is written `success`, red."""
+    Mutation: collect by name only, in every mode or in `applied` alone -- the newer check's id is
+    written `success`, red."""
     waves = {"L0-W0": [row("dns", "dev")]}
     extra = (
         {"plan_run": "8", "plan_sha256": None, "behind": True}
@@ -459,19 +461,21 @@ def test_a_check_published_after_detect_is_never_completed_by_the_older_apply(ne
         check("shipmate / apply / dev / dns", 1),
         check("shipmate / apply / dev / dns", 2, **extra),
     ]
-    by_wave = apply_snapshot.by_wave(waves, apply_snapshot.snapshot(waves, runs, APP_ID))
+    by_wave = apply_snapshot.by_wave(waves, apply_snapshot.snapshot(waves, runs, APP_ID, mode))
     rows, _ = apply_complete.classify(by_wave, {"L0-W0": "success"}, JOBS, STAGE_PATH, 1)
     writes = [w for r in rows for w in apply_complete.writes(r, "acme/demo")]
     assert [w["id"] for w in writes] == [1]
 
 
-def test_an_older_plans_unfinished_duplicate_is_collected_and_completed():
+@pytest.mark.parametrize("mode", ["before", "applied"])
+def test_an_older_plans_unfinished_duplicate_is_collected_and_completed(mode):
     """Run 6's unfinished check of the cell is superseded by this apply of run 7, so it is
     collected beside run 7's and completed with it; run 8's check, run 6's behind check and run
     6's check of another pull request are not collected.
 
     Mutation: collect none of the older checks (`_older` answers False) -- id 1 is left, red.
     Mutation: collect a newer run's check too (`!=` for `<`) -- id 3 is collected, red.
+    Mutation: collect every unfinished check in `applied` -- ids 3 to 5 are collected, red.
     Mutation: drop the `pr` equality -- id 5 is collected, red."""
     waves = {"L0-W0": [row("dns", "dev")]}
     behind = {"plan_run": "6", "plan_sha256": None, "behind": True}
@@ -482,7 +486,7 @@ def test_an_older_plans_unfinished_duplicate_is_collected_and_completed():
         check("shipmate / apply / dev / dns", 4, **behind),
         check("shipmate / apply / dev / dns", 5, plan_run="6", plan_sha256="f" * 64, pr=OTHER_PR),
     ]
-    snap = apply_snapshot.snapshot(waves, runs, APP_ID)
+    snap = apply_snapshot.snapshot(waves, runs, APP_ID, mode)
     assert snap == {"shipmate / apply / dev / dns": [1, 2]}
     rows, _ = apply_complete.classify(
         apply_snapshot.by_wave(waves, snap), {"L0-W0": "success"}, JOBS, STAGE_PATH, 1

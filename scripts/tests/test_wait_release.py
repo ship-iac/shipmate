@@ -142,6 +142,12 @@ def test_the_steps_success_counts_in_a_job_that_ended_badly(gh, conclusion):
         pytest.param([row(f"{BESIDE} / x", [step()])], id="longer-job"),
         pytest.param([row(BESIDE, [step(status="in_progress", conclusion=None)])], id="running"),
         pytest.param([row(BESIDE, [step(status="queued", conclusion=None)])], id="pending"),
+        pytest.param([row(BESIDE, [step(status="in_progress")])], id="success-while-running"),
+        pytest.param([row(BESIDE, [step(status=None)])], id="success-null-status"),
+        pytest.param(
+            [row(BESIDE, [{"name": "Release the stage", "conclusion": "success"}])],
+            id="success-without-status",
+        ),
         pytest.param([row(BESIDE, status="queued", runner_id=0)], id="queued-job"),
         pytest.param([row(BESIDE)], id="no-steps"),
         pytest.param([row(BESIDE, steps=[None, "x"])], id="odd-steps"),
@@ -152,7 +158,8 @@ def test_the_steps_success_counts_in_a_job_that_ended_badly(gh, conclusion):
 def test_anything_but_this_stages_release_waits(gh, rows):
     """Mutations: match the step by prefix or by substring; compare the stage key without its
     lane; compare the lane without the stage; match the job by suffix or by prefix; read a step
-    with no conclusion as an end; read `steps` unchecked."""
+    with no conclusion as an end; accept a step that is completed or has `success`; read `steps`
+    unchecked."""
     gh.answers = [listing(*rows)] * 3 + [RELEASED]
     assert gh.go() == 0
     assert len(gh.asked) == 4
