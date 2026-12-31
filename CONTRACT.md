@@ -241,9 +241,10 @@ be after another lane or an earlier stage applied (First level, below).
 
 A write other than `success` leaves alone a check another writer has
 completed. The first error line is the message of the failed
-job's first `failure` annotation: its first line, control characters stripped,
-cut at 120 characters, or `Failed` alone when there is none or it cannot be
-read.
+job's first `failure` annotation other than the runner's own
+`Process completed with exit code <n>.`, or that one when the job has no other:
+its first line, control characters stripped, cut at 120 characters, or `Failed`
+alone when there is none or it cannot be read.
 
 The backend stores the state; shipmate saves none. The `apply` job hands the
 cell's `save` job one value, `<value> attempt=<run attempt>`:

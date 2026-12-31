@@ -706,6 +706,32 @@ def test_the_error_line_is_sanitised(annotations, message, title):
     assert apply_complete.error_line(9, "acme/demo") == title
 
 
+RUNNER_LINE = "Process completed with exit code 1."
+
+
+@pytest.mark.parametrize(
+    ("messages", "title"),
+    [
+        (
+            [RUNNER_LINE, "the step 'Release the stage' ended with 'failure'"],
+            "Failed: the step 'Release the stage' ended with 'failure'",
+        ),
+        ([RUNNER_LINE], f"Failed: {RUNNER_LINE}"),
+        (
+            [f"tofu apply: {RUNNER_LINE} See the log", "later"],
+            f"Failed: tofu apply: {RUNNER_LINE} See the log",
+        ),
+        ([f"{RUNNER_LINE} See the log", "later"], f"Failed: {RUNNER_LINE} See the log"),
+    ],
+    ids=["runner-line-first", "runner-line-alone", "phrase-inside", "phrase-at-start"],
+)
+def test_the_runners_own_exit_line_gives_way_to_the_scripts_error(annotations, messages, title):
+    """GitHub lists the runner's exit line before the script's `::error::`. Mutations: take the
+    first failure annotation; skip by substring; match only the start; drop the fallback."""
+    annotations["value"] = [{"annotation_level": "failure", "message": m} for m in messages]
+    assert apply_complete.error_line(9, "acme/demo") == title
+
+
 def test_no_failure_annotation_titles_failed(annotations):
     """Mutation: take the first annotation of any level -> `Failed: deprecated`."""
     annotations["value"] = [{"annotation_level": "warning", "message": "deprecated"}]

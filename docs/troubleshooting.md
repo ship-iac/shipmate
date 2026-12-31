@@ -4372,8 +4372,9 @@ The check went back to `queued`, titled with the outcome; the plan summary is un
 (CONTRACT.md §Apply check lifecycle). The gate stays pending.
 
 - `Failed: <first error line>`: the cell's job failed. The check's details link
-  opens that job; the line is its first error annotation. An early cell whose stage's
-  release failed reads this way too. `Failed` alone: the
+  opens that job; the line is its first error annotation other than the runner's
+  `Process completed with exit code <n>.`, or that one when the job left no other. An early
+  cell whose stage's release failed reads this way too. `Failed` alone: the
   job left no error annotation, or it could not be read. Fix the cause, then
   comment `shipmate apply`.
 - `Cancelled`: the cell's job was cancelled before its apply step ran, by a cancel of the run or by a

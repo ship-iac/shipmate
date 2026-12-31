@@ -67,6 +67,7 @@ of the cancelled one is not confirmed.
 
 import json
 import os
+import re
 import sys
 import unicodedata
 
@@ -92,6 +93,9 @@ UNRESOLVED_EXIT = 75  # EX_TEMPFAIL; not 2, which CPython itself exits with.
 # contract, not a message.
 RETRY_PREFIX = "retry: "
 ERROR_LINE_CAP = 120
+
+#: The annotation the runner adds for a failed `run:` step. GitHub lists it before the script's own.
+RUNNER_EXIT_LINE = re.compile(r"Process completed with exit code -?\d+\.")
 
 
 def _row(check, ids, job=None):
@@ -185,10 +189,11 @@ def _own(jobs, job_id):
 
 
 def error_line(job_id, repo):
-    """`Failed: <message>` from the first `failure` annotation of the check run `job_id`: the
-    message's first line, control characters stripped, cut at `ERROR_LINE_CAP` characters.
-    `Failed` alone when there is none or the read fails: the title only names the error, the
-    outcome comes from the job's conclusion, so this read degrades instead of failing."""
+    """`Failed: <message>` from the first `failure` annotation of the check run `job_id` that is
+    not `RUNNER_EXIT_LINE`, or else from the first one: the message's first line, control
+    characters stripped, cut at `ERROR_LINE_CAP` characters. `Failed` alone when there is
+    none or the read fails: the title only names the error, the outcome comes from the job's
+    conclusion, so this read degrades instead of failing."""
     if not isinstance(job_id, int):
         return "Failed"
     try:
@@ -197,9 +202,9 @@ def error_line(job_id, repo):
         why = command_data(str(exc.code).removeprefix("::error::"))
         print(f"::warning::could not read the annotations of job {job_id}: {why}", file=sys.stderr)
         return "Failed"
-    message = next(
-        (a.get("message") or "" for a in notes if a.get("annotation_level") == "failure"), ""
-    )
+    messages = [a.get("message") or "" for a in notes if a.get("annotation_level") == "failure"]
+    own = [m for m in messages if not RUNNER_EXIT_LINE.fullmatch(m)]
+    message = next(iter(own or messages), "")
     first = (message.splitlines() or [""])[0]
     line = "".join(c for c in first if unicodedata.category(c) != "Cc").strip()
     return f"Failed: {line[:ERROR_LINE_CAP]}" if line else "Failed"
