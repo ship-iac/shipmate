@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Decide whether an apply run's cells may start beside their stage's `entry` job.
+
+Writes the output `early=true` when all of these hold:
+
+- the run needs at most `MAX_RUNNERS` runners at once: each lane's largest stage plus one for its
+  `entry`, added up;
+- the run has at most `MAX_CELLS` cells, all lanes and stages together;
+- `verify-environments` passes over the bindings of every level;
+- every binding and `shipmate-engine` is in the environments listing, without reviewers, a wait
+  timer or another rule that delays a job (`approval_rules`), and without a custom deployment
+  protection rule.
+
+Otherwise it writes no output, prints one `::notice::` with the first reason and exits 0. A read
+that fails, does not end within `READ_LIMIT` or answers in an unknown shape is such a reason. It
+refuses nothing: each stage's `entry` checks its environments again and names a bad one.
+
+Env: `SHIPMATE_LANES` and `SHIPMATE_PROJECTIONS`, detect's `lanes` and `projections` outputs;
+`GH_TOKEN` (`actions: read`) and `GITHUB_REPOSITORY`.
+"""
+
+import concurrent.futures
+import json
+import os
+from urllib.parse import quote
+
+from _shipmate import (
+    ENGINE_ENV,
+    _load,
+    approval_rules,
+    command_data,
+    exit_text,
+    gh_deadline,
+    gh_json,
+    one_line,
+    run_annotated,
+    write_outputs,
+)
+
+ve = _load("verify-environments")
+
+#: The jobs GitHub's free plan runs at once. Waiting cells past it can keep `entry` queued.
+MAX_RUNNERS = 20
+#: Each waiting cell lists the run's jobs, 1 to 8 times in live runs of 2026-12-31, one call per 100
+#: jobs, and a job token has 5,000 calls an hour (measured).
+MAX_CELLS = 100
+#: Seconds all reads together may take.
+READ_LIMIT = 15
+
+
+def check_rules(name, row):
+    """Refuse unless `row`, the environment `name` in the listing, shows no rule that delays a
+    job."""
+    if row is None:
+        raise SystemExit(f"GitHub Environment `{name}` is not listed")
+    if not isinstance(row.get("protection_rules"), list):
+        raise SystemExit(f"GitHub Environment `{name}` shows no list of protection rules")
+    if rules := approval_rules(row):
+        raise SystemExit(f"GitHub Environment `{name}` has protection rules: {', '.join(rules)}")
+
+
+def check_custom_rules(name):
+    """Refuse unless the listed environment `name` has no custom deployment protection rule. A 404
+    is none: the environment exists, so the repository's plan has no such rules."""
+    path = f"repos/{os.environ['GITHUB_REPOSITORY']}/environments/{quote(name, safe='')}"
+    try:
+        answer = gh_json(f"{path}/deployment_protection_rules", retry=False)
+    except SystemExit as exc:
+        if "HTTP 404" in str(exc):
+            return
+        raise
+    none = {"total_count": 0, "custom_deployment_protection_rules": []}
+    # `False` and `0.0` equal 0.
+    if answer != none or type(answer["total_count"]) is not int:
+        raise SystemExit(f"GitHub Environment `{name}` has, or can have, custom protection rules")
+
+
+def check():
+    """Refuse unless every condition of the module docstring holds."""
+    lanes = json.loads(os.environ["SHIPMATE_LANES"])
+    runners = sum(max(lane["counts"]) + 1 for lane in lanes)
+    if runners > MAX_RUNNERS:
+        raise SystemExit(
+            f"the run can need {runners} runners at once, and more than {MAX_RUNNERS} can queue"
+        )
+    cells = sum(sum(lane["counts"]) for lane in lanes)
+    if cells > MAX_CELLS:
+        raise SystemExit(
+            f"the run has {cells} cells, and more than {MAX_CELLS} waiting cells can use up the "
+            "job token's API calls"
+        )
+    levels = map(json.loads, json.loads(os.environ["SHIPMATE_PROJECTIONS"]))
+    bindings = sorted({name for level in levels for name in ve.required_bindings(level)})
+    if not (lanes and bindings):
+        raise SystemExit("the run has no cell")
+    # The deadline is process-wide, so it encloses the pool, whose exit waits for every read.
+    with gh_deadline(READ_LIMIT), concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        # Not `environments_listing`, whose refusal asks for another `shipmate apply`.
+        repo = os.environ["GITHUB_REPOSITORY"]
+        listing = gh_json(f"repos/{repo}/environments?per_page=100", retry=False)
+        ve.verify(bindings, ve.existing_names(listing))
+        rows = {row["name"]: row for row in listing["environments"]}
+        names = sorted({*bindings, ENGINE_ENV})
+        for name in names:
+            check_rules(name, rows.get(name))
+        list(pool.map(check_custom_rules, names))
+
+
+def main():
+    try:
+        check()
+        write_outputs(early=True)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - no failure here may stop the apply
+        said = "" if isinstance(exc, SystemExit) else "an input or answer could not be read: "
+        reason = command_data(one_line(said + exit_text(exc)))
+        print(f"::notice::the cells start after their stage's `entry` job: {reason}")
+
+
+if __name__ == "__main__":
+    run_annotated(main)

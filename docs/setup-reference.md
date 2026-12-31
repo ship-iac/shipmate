@@ -307,8 +307,10 @@ Settings → Environments → `<name>` (or the API):
   branch.** Closes the direct-branch-secret path
   ([`hardening.md`](hardening.md) #17). This is the baseline: an apply or
   unlock that would bind an environment with no branch policy, or with one that
-  is not a custom policy, is refused before any cell binds it; in an apply,
-  earlier stages may already have applied. Use a custom policy
+  is not a custom policy, is refused; in an apply, earlier stages may
+  already have applied. A run whose cells start early ([`../CONTRACT.md`](../CONTRACT.md)
+  §Fan-out, Early cells) checks its environments in `detect` before any cell binds one, and
+  again before each stage's release. Use a custom policy
   (selected branches) naming the default branch; one that also names other
   branches passes, and `scripts/onboard` keeps entries it did not write. It is
   not a reviewer gate: the secrets are released without a human seeing the
@@ -343,7 +345,10 @@ Settings → Environments → `<name>` (or the API):
   production and leave dev self-service; the maximally-hardened position gates
   every apply environment where the plan allows it.
   [`hardening.md`](hardening.md) #6 states what each choice costs — shipmate
-  does not make it for you.
+  does not make it for you. While one environment of an apply run has reviewers, a wait
+  timer or a custom rule, each cell of that run starts only after its stage's
+  `entry` job, so every stage takes longer ([`../CONTRACT.md`](../CONTRACT.md)
+  §Fan-out, Early cells).
 - **Pair a reviewer-gated environment with `apply_mode: targeted` in
   `.github/shipmate-config.yml`.**
   Set it on the bare env's entry (`environments.prod` — neither `prod-plan`

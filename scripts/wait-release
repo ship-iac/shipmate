@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Wait until this cell's stage is released.
+
+Exit 0 when this run attempt lists one `<stage> / <apply-gate.BESIDE_JOB>` job, `<stage>` being
+the cell's own lane and stage, and that job lists one `apply-gate.RELEASE_STEP` step, completed
+with `success`. The job may still run then. A re-run lists the job an earlier attempt ran, and its
+step counts too.
+
+Any other end is one `::error::` that ends with `REMEDY`, and exit 1: the step ended otherwise, the
+job ended without that success, the job or the step is listed twice, the cell's own job has
+another name, `MAX_ERRORS` reads in a row failed, or the last read before `LIMIT` seconds showed no
+release.
+
+Env: `JOB_ID` (the cell's `apply` job, `job.check_run_id`), `ENV_NAME`, `STACK`, `GH_TOKEN`
+(`actions: read`), `GITHUB_REPOSITORY`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`.
+"""
+
+import functools
+import os
+
+from _shipmate import (
+    _load,
+    clock,
+    gh_deadline,
+    is_run_id,
+    listed_jobs,
+    one_line,
+    run,
+    run_annotated,
+    sleep,
+)
+
+ag = _load("apply-gate")
+
+#: Seconds the wait may take, reads and pauses included.
+LIMIT = 600
+#: Seconds the last pause leaves for one more read.
+LAST_READ = 5
+#: Seconds one `gh` call may take. A read makes up to three calls a page.
+READ_TIMEOUT = 15
+#: Failed reads in a row that end the wait.
+MAX_ERRORS = 5
+#: The shortest pause after a read, and after a failed one.
+PAUSE = 0.5
+ERROR_PAUSE = 2
+REMEDY = (
+    "Other cells may have applied. Comment the same command again; after an automatic apply, "
+    "comment `shipmate apply`, which can also apply other environments' pending cells."
+)
+
+
+def refuse(reason):
+    env, stack = os.environ["ENV_NAME"], os.environ["STACK"]
+    raise SystemExit(
+        f"::error::{one_line(f'{reason}, so {env} / {stack} did not apply. {REMEDY}')}"
+    )
+
+
+def stage_of(name, stack, env):
+    """The lane and stage in `name`, the job name of the cell's `apply`. Read from the cell's known
+    name, not by position (`apply-gate.level_of`): a stack path can hold ` / `."""
+    cell = f" / {ag.cell_job_name(stack, env)} / apply"
+    stage = name.removesuffix(cell)
+    if stage == name or not ag.stage_prefix(stage):
+        refuse(f"this job is listed as {name!r}, which is no cell of a stage")
+    return stage
+
+
+def released(jobs, job_id, stack, env):
+    """Whether `jobs` shows the release of the stage of the cell's job `job_id`; False while it can
+    still come. Refuses when it cannot."""
+    own = next((job["name"] for job in jobs if str(job["id"]) == job_id), None)
+    if own is None:
+        return False
+    target = f"{stage_of(own, stack, env)} / {ag.BESIDE_JOB}"
+    rows = [job for job in jobs if job["name"] == target]
+    if not rows:
+        return False
+    if len(rows) > 1:
+        refuse(f"the job {target} is listed twice")
+    steps = rows[0].get("steps")
+    named = [
+        step
+        for step in (steps if isinstance(steps, list) else [])
+        if isinstance(step, dict) and step.get("name") == ag.RELEASE_STEP
+    ]
+    if len(named) > 1:
+        refuse(f"the job {target} lists the step {ag.RELEASE_STEP!r} twice")
+    if named and named[0].get("status") == "completed":
+        if named[0].get("conclusion") == "success":
+            return True
+        refuse(
+            f"the step {ag.RELEASE_STEP!r} of {target} ended with {named[0].get('conclusion')!r}"
+        )
+    if ag.ended(rows[0]):
+        refuse(f"the job {target} ended without releasing the stage")
+    return False
+
+
+def wait(repo, run_id, attempt, job_id, stack, env):
+    start = clock()
+    failed = reads = 0
+    bounded = functools.partial(run, timeout=READ_TIMEOUT)
+    try:
+        with gh_deadline(LIMIT):
+            while True:
+                reads += 1
+                jobs = listed_jobs(repo, run_id, bounded, counted=True, attempt=attempt)
+                if jobs is not None and released(jobs, job_id, stack, env):
+                    return
+                failed = failed + 1 if jobs is None else 0
+                if failed == MAX_ERRORS:
+                    refuse(f"the run's jobs could not be read {failed} times in a row")
+                waited = clock() - start
+                left = LIMIT - LAST_READ - waited
+                if left <= 0:
+                    refuse(f"the stage was not released within {LIMIT} s")
+                sleep(min(max(ERROR_PAUSE if failed else PAUSE, waited / 10), left))
+    finally:
+        print(f"wait-release: waited {clock() - start:.1f} s, {reads} reads")
+
+
+def main():
+    unset = [k for k in ("GH_TOKEN", "GITHUB_REPOSITORY") if not os.environ.get(k)]
+    ids = ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "JOB_ID")
+    # An empty attempt would read the latest attempt's list, and a bad job id would wait `LIMIT`.
+    unset += [f"a numeric {k}" for k in ids if not is_run_id(os.environ.get(k, ""))]
+    if unset:
+        refuse(f"wait-release needs {' and '.join(unset)}")
+    run_id, attempt, job_id = (os.environ[k] for k in ids)
+    wait(
+        os.environ["GITHUB_REPOSITORY"],
+        run_id,
+        attempt,
+        job_id,
+        os.environ["STACK"],
+        os.environ["ENV_NAME"],
+    )
+
+
+if __name__ == "__main__":
+    run_annotated(main)

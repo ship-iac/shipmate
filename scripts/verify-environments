@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Refuse an apply or unlock run whose cells would bind a GitHub Environment nobody created,
 or one whose deployment branch policy is absent or not a custom policy, before any cell
-binds it.
+binds it. Cells that start early may have bound it by then: `apply-early` ran the same
+check (`verify`) first, and a refusal here still stops their apply.
 
 GitHub creates a missing environment on demand, with no reviewers, no wait timer
 and no deployment branch policy, and the apply or unlock proceeds inside it. Nothing else
@@ -137,9 +138,9 @@ def existing_names(listing):
     return names
 
 
-def main():
-    bindings = selected_bindings()
-    existing = existing_names(environments_listing())
+def verify(bindings, existing):
+    """Refuse unless each of `bindings` is in `existing` (`existing_names`) with a custom
+    policy."""
     missing = [b for b in bindings if b not in existing]
     if missing:
         raise SystemExit(
@@ -174,6 +175,11 @@ def main():
             "policy with a custom one naming the default branch, or switch the environment to "
             "selected branches naming the default branch in its settings."
         )
+
+
+def main():
+    bindings = selected_bindings()
+    verify(bindings, existing_names(environments_listing()))
     print(f"::notice::environments verified: {', '.join(bindings)}")
 
 

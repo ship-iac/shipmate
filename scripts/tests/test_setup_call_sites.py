@@ -42,7 +42,11 @@ _DETECT = {"id": "setup", "with": {"tofu": "false", "resolve": "true"}}
 _FROM_DETECT = "${{ needs.detect.outputs.tools }}"
 EXPECTED_STEPS = {
     "apply-run.yml": [_DETECT],
-    "cell.yml": [{"with": {"versions": "${{ inputs.tools }}"}}],
+    # An early cell installs before it waits, any other after its checkout.
+    "cell.yml": [
+        {"if": "${{ inputs.early }}", "with": {"versions": "${{ inputs.tools }}"}},
+        {"if": "${{ !inputs.early }}", "with": {"versions": "${{ inputs.tools }}"}},
+    ],
     "post-merge.yml": [
         {"id": "setup", "with": {"tofu": "false", "cache-save": "true", "resolve": "true"}},
         {"with": {"cache-save": "true", "versions": _FROM_DETECT}},
@@ -62,6 +66,7 @@ def test_setup_call_sites_resolve_once_and_pass_only_the_switches():
     post-merge.yml's warm site; add `cache-save: "true"` to apply-run.yml's detect site; add
     `cache-save: "true"` to drift.yml's detect site; add `cache-save: "false"` to plan.yml's cell
     site; add `resolve: "true"` to plan.yml's cell site; set `cell.yml`'s `versions` to `""`; drop
+    either `if:` in `cell.yml`; drop
     `resolve` from post-merge.yml's detect site; add `tofu: "false"` to post-merge.yml's warm site.
     """
     got = {

@@ -343,7 +343,15 @@ def test_the_flag_patch_checks_writes_is_the_one_the_stage_repairs_on(
     (complete,) = [s for s in job["steps"] if "with" in s and "repair" in s["with"]]
     repair = complete["with"]["repair"]
     assert name == "unwritten"
-    assert [evaluate(repair, {"needs.cell.outputs.unwritten": v}) for v in (value, "")] == [
+    released = {
+        "needs.entry.result": "success",
+        "needs.entry.outputs.phase": "releasing",
+        "needs.entry-beside.result": "skipped",
+        "needs.entry-beside.outputs.phase": "",
+    }
+    assert [
+        evaluate(repair, {**released, "needs.cell.outputs.unwritten": v}) for v in (value, "")
+    ] == [
         True,
         False,
     ]

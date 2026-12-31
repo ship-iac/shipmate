@@ -655,6 +655,22 @@ def test_an_apply_refused_by_its_key_step_reads_not_applied():
     assert ag.unsaved([row], "stacks/app", "dev-eu") == []
 
 
+def test_an_early_apply_whose_wait_failed_reads_not_applied():
+    """The wait for the release fails and every later step skips. Mutation: read only a failed
+    `Pre-apply check` as not applied -- red."""
+    steps = [
+        _step("Set up job", "success"),
+        _step("Refuse an apply job that holds the App key", "success"),
+        _step("Run $/actions/setup", "success"),
+        _step("Wait for the stage's release", "failure"),
+        _step("Pre-apply check", "skipped"),
+        _step("Apply the cell", "skipped"),
+        _step("Complete job", "success"),
+    ]
+    row = {**_RR_APPLY_1, "conclusion": "failure", "steps": steps}
+    assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": False, "saved": None}}
+
+
 def _save(conclusion, *steps):
     """A `save` row shaped as the `filter=all` listing returns it, around `steps`."""
     return {**_RR_SAVE_1, "conclusion": conclusion, "steps": list(steps)}

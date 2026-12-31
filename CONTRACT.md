@@ -209,7 +209,9 @@ be after another lane or an earlier stage applied (First level, below).
    that refuses the plan summary.
 2. Flipped to `in_progress` when its stage is released, linked to the apply run,
    its start time set to the release, so GitHub's duration counts from the
-   release. Each stage's own `entry` job releases it (First level, below).
+   release. Each stage's own `entry` job releases it (First level, below). On a run
+   whose cells start early (§Fan-out, Early cells) that job is `entry-beside`;
+   `entry` in this document names whichever of the two ran.
 3. Written once the cell's outcome is read. The summary is never rewritten; the
    error goes in the title. A check returned to `queued` keeps its last start
    time. A cell's `save` job writes its `success`, at its step
@@ -217,29 +219,32 @@ be after another lane or an earlier stage applied (First level, below).
    `save` job's `Confirm the cell's state` step succeeded. The stage's `complete`
    job runs when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
-   stage. It also runs when a cell's `save` could not read or write its check,
-   and then, even when a cell also failed, writes only the stage's checks still
-   `in_progress` under the run, going on past a failed write and failing at the
-   end. A stage refused before
-   its release (§Fan-out) writes nothing, nor does one whose `entry` job was
-   cancelled before it started. An `entry` that loses its runner is the
-   exception (First level, below).
+   stage. It also runs when a cell's `save` could not read or write its check and
+   nothing failed. In two cases it writes only the stage's checks still `in_progress`
+   under the run, going on past a failed write and failing at the end:
+   - a cell's `save` could not read or write its check, even when a cell also
+     failed;
+   - the stage's `entry` never started, was cancelled before its first step
+     ended, or lost its runner (First level, below).
+
+   A stage refused before its release (§Fan-out) writes nothing.
 
 | Cell outcome | Write |
 | --- | --- |
 | applied, state confirmed | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
-| failed, except an `apply` job held below | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
+| failed, an early cell whose stage's release failed included (§Fan-out, Early cells), except an `apply` job held below | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled, except an `apply` job held below | `queued`, titled `Cancelled` |
-| not run: the job listing shows no start of the cell's job, after its stage's release began, or after its `entry` lost its runner (First level, below, says when that write lands) | `queued`, titled `Not run` |
+| not run: the job listing shows no start of the cell's job, after its stage's release began, or after its `entry` failed before its first step ended (First level, below, says when that write lands) | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value), except an `apply` job held below | `queued`, titled `Not applied (<conclusion>)` |
 | held: in some attempt of the run, the apply may have run and its state is not confirmed (below), including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended: held once its `save` job is listed and concluded, or at once when the run lists that apply `cancelled` with no `save` job; until then the check is left untouched and retried | `in_progress`, titled `State not confirmed`, linked to the run page. The apply result comment names the cell under `state not confirmed:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state is not confirmed` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
 
 A write other than `success` leaves alone a check another writer has
 completed. The first error line is the message of the failed
-job's first `failure` annotation: its first line, control characters stripped,
-cut at 120 characters, or `Failed` alone when there is none or it cannot be
-read.
+job's first `failure` annotation other than the runner's own
+`Process completed with exit code <n>.`, or that one when the job has no other:
+its first line, control characters stripped, cut at 120 characters, or `Failed`
+alone when there is none or it cannot be read.
 
 The backend stores the state; shipmate saves none. The `apply` job hands the
 cell's `save` job one value, `<value> attempt=<run attempt>`:
@@ -266,7 +271,8 @@ start, and the check stays `in_progress` (**Failed completion**); the apply
 result comment then shows the cell applied and `not recorded`, and its
 `not recorded:` note says to re-plan. A `save` job
 that fails after that step for another reason (a missing key, a failed pull
-request read, a refused decision, a failed token) confirmed the state: its stage
+request read, a refused decision, a failed token, or, for an early cell, a
+refused snapshot of its checks) confirmed the state: its stage
 fails, so its lane's later stages do not start, and the stage's `complete`
 writes the cell's check `success`. The apply result comment then shows that
 cell applied, the cells that did not start `not attempted`, and
@@ -298,6 +304,8 @@ check never completes after a successful apply.
 **Re-runs.** On a re-run of an apply or `auto` run (`GITHUB_RUN_ATTEMPT` above 1),
 each cell refuses:
 ``an apply is never re-run (run attempt '<n>'): comment `shipmate apply` ``.
+An early cell whose stage the re-run does not release fails at its wait instead
+(§Fan-out, Early cells).
 The re-run writes only `success` and held writes: a later run may have
 completed the same checks. A re-run cannot confirm the state of an earlier
 attempt: when one may have applied the cell and its state was not confirmed, the
@@ -342,10 +350,18 @@ itself; a re-run of an apply flips nothing. An `entry` never reads another lane'
 its snapshot refuses, such as a missing check of lane 1 or later, stops that
 lane only, possibly after another lane has started applying. A run that ends
 before a stage's `entry` job started, or a refusal that `entry` records, leaves
-that stage's checks with the status and title they had. The exception: an
-`entry` that loses its runner at any step ends `failure` with no `phase`, so the
-stage's `complete` snapshots the stage again and writes `queued`, titled
-`Not run`, as the fallback for each cell with no other evidence: an earlier
+that stage's checks with the status and title they had. When an `entry`
+ends without reporting how far it came, the stage's `complete` snapshots the stage again:
+
+- An `entry` that loses its runner, at any step, ends `cancelled` after about
+  35 minutes (measured 2026-12-31), also when it had released the stage.
+  `complete` then writes only the checks still `in_progress` under the run, each
+  from its cell's own jobs. When nothing was released it writes nothing.
+- An `entry` that fails before its first step ended, such as in its job set-up,
+  released nothing. `complete` writes every check of the stage from its cell's
+  own jobs.
+
+In both, `Not run` is the fallback for a cell with no other evidence: an earlier
 `success` or a hold takes precedence, and the write lands only on a first
 attempt. A re-run writes only `success` and held entries, so a check an
 earlier attempt released stays `in_progress`. A `complete` whose snapshot refuses writes nothing, so the checks
@@ -353,16 +369,17 @@ stay as they were ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return
 in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
 
-A snapshot, at `lock`, `entry` or `complete`, and the `detect` of an apply, an unlock
+A snapshot, at `lock`, `entry`, `complete` or an early cell's `save` (§Fan-out), and the `detect` of an apply, an unlock
 and the post-merge run read the head's App check runs and refuse when that listing is short of its
 count, runs past 50 pages (more than 4,999 App check runs), or holds a row that
 is not the App's or has no valid id, name, status or conclusion; `lock` and
-`entry` refuse before their cells apply. A snapshot step fails
+`entry` refuse before their cells apply. An early cell's `save` refuses after its
+cell applied, and the stage's `complete` writes the check. A snapshot step fails
 with `` could not list the check runs on <sha>; the step log names the cause ``;
 `detect` fails with `` the check-run listing on <sha> is incomplete `` or
 `` the check-run listing on <sha> holds a row that is not the shipmate App's
 or has no valid id, name, status or conclusion ``. Re-run the post-merge run;
-for `lock`, `entry` or an apply's `detect` comment the same apply command again
+for `lock`, `entry`, `save` or an apply's `detect` comment the same apply command again
 (after an automatic apply, `shipmate apply`,
 which can also apply other environments' pending cells), since an apply's cells refuse a
 re-run, and for an unlock's `detect` the unlock. Past 50 pages every further read refuses on the same head: while the pull request is open,
@@ -689,7 +706,8 @@ the head (§Plan comment).
   inside an auto-created environment holds no reviewers, no wait timer and no
   deployment branch policy, against the right code and the right state.
 - **A binding that names no existing environment, or one without a custom
-  deployment branch policy, is refused before any cell binds it.** The pre-flight runs:
+  deployment branch policy, is refused before any cell that binds it applies or unlocks.** The
+  pre-flight runs:
   - in `apply-run.yml`'s `lock`, over every cell of an apply run's first
     populated env-level, in every lane, when the run has more than one lane;
   - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
@@ -698,7 +716,14 @@ the head (§Plan comment).
     again;
   - in `unlock.yml`'s `detect`, over the cells a `shipmate unlock` run unlocks.
 
-  It takes the GitHub Environment
+  On an unlock, and on an apply run whose cells start after `entry`, that is before any
+  cell binds the environment. `apply-run.yml`'s `detect` checks the environments of every
+  level before it lets cells start early (§Fan-out, Early cells), so before any of them
+  binds one, and each stage's `entry` checks again before the release. The check in
+  `detect` refuses nothing: when it fails, the cells start after `entry`. The pre-flights
+  above still run, and refuse when the problem persists.
+
+  The pre-flight takes the GitHub Environment
   each cell it covers binds, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
@@ -721,7 +746,7 @@ the head (§Plan comment).
   verified before it applies.
   - Its own failures are fail-closed as well. A listing that could not be read,
     or one whose `total_count` exceeds the number of environments returned,
-    fails the run rather than letting a cell bind — a check that did not
+    fails the run rather than letting a cell apply or unlock — a check that did not
     happen is not a passed check. An unread listing's refusal names the
     cause; a 5xx, a timeout and most connection errors are retried twice first,
     and a rate limit refuses at once and needs a wait before the next command.
@@ -739,14 +764,16 @@ the head (§Plan comment).
     App key or App permission. The pre-flight job binds `shipmate-engine`, verifies
     the App key arrived and mints an App token whose only use is to prove the
     key authenticates, so a missing, revoked or wrong key fails the pre-flight
-    job (`lock` for the first level of an apply run of more than one lane, and each stage's `entry`) before its stage.
+    job (`lock` for the first level of an apply run of more than one lane, and each stage's `entry`) before its stage applies.
   - Deliberately out of scope, so what it promises stays readable: the
     plan-side environments, which engine `plan.yml` and `drift.yml` bind but
     this pre-flight does not enumerate; an environment whose custom branch policy
     names the wrong branches, which nothing checks (`shipmate doctor` warns on a
     missing or non-custom policy only); an environment with no approval rules, which `shipmate
-    doctor` notes; and an environment created or deleted in the window between
-    the pre-flight and the cell jobs.
+    doctor` notes; and an environment created, changed or deleted in the window
+    between the check and the cell jobs. On a run whose cells start early that
+    window lasts from `detect` to the cell's stage, minutes in a long run
+    (§Fan-out, Early cells, has what follows).
 - **No env names in workflow YAML — ever.** Workflow files must not
   hardcode `staging`, `production`, or any other environment name. Workflows
   discover environments dynamically from stack tags (see Tag grammar,
@@ -764,8 +791,8 @@ the head (§Plan comment).
   It appears only inside the engine's reusable workflows — `plan.yml`'s
   `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `publish`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `report` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
-  `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
-  and `complete`, `cell.yml`'s `save`), and
+  `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`,
+  `entry-beside` and `complete`, `cell.yml`'s `save`), and
   `post-merge.yml`'s `summary` and `replan`. No consumer file names it: the consumer's `shipmate.yml`
   and each drift workflow file pass the key by name and bind no environment of
   their own. Each of those
@@ -1497,7 +1524,7 @@ AWS role resolves, and logs in to Google Cloud or Azure itself when a service
 account or a client does. It reads the row's `cred`, which the detect resolved
 from the identity's `apply` on the first two and its `plan` on the other two,
 except that a shared environment (`split: false`) resolves `apply` on every
-path. The `lock`, `entry` and `complete` jobs and each apply cell's `save` job
+path. The `lock`, `entry`, `entry-beside` and `complete` jobs and each apply cell's `save` job
 deliberately get no cloud credential.
 
 ### Google Cloud
@@ -3031,7 +3058,8 @@ at a time, from the start of its `apply` job to the end of its `save` job, so no
 other run applies the cell before its state is confirmed or held. Later ones wait in arrival order, which
 GitHub does not guarantee, up to 100 waiting; one arriving at a full queue is
 cancelled. A cell waiting for environment approval holds the cell for the whole
-wait. A waiting apply never cancels the one before it, and is refused by the
+wait, and an early cell (§Fan-out) holds it while it waits for its stage's
+release. A waiting apply never cancels the one before it, and is refused by the
 exact-plan fail-safe if that one advanced the state.
 
 ## Cell locks
@@ -3068,7 +3096,7 @@ after the one they read. Each write call applies all of its refs or none. After
 a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
-again. Each `gh` call the engine's scripts make is killed after 120 s (900 s for a
+again. Each `gh` call the engine's scripts make is killed after 120 s (1,030 s for a
 paginated read, 480 s for an artifact download; the retries of `plan-download`'s artifact download
 share one 480 s deadline) and fails with `` gh did not answer within <n>
 s: <command> ``; whether a killed write took effect is unknown, so its refs are
@@ -3118,7 +3146,8 @@ call that fails itself adds its own error after gh's.
 
 **Acquisition.** The lock step acquires. In an apply run of more than one lane it
 is `apply-run.yml`'s `lock` job. A run of one lane skips `lock`: the `entry` of
-its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`) checks the lock
+its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`, or `entry-beside`
+when the cells start early) checks the lock
 handoff from `detect` and `review`, then acquires in its step `Acquire the cell
 locks` before its environment pre-flight, on the run's first attempt only. A
 handoff that does not arrive refuses before any lock with ``no lock handoff reached
@@ -3223,7 +3252,7 @@ comment `shipmate apply` on the pull request again``, and no cell applies.
 Commenting `shipmate apply` again reads the decision afresh.
 
 **Limit: every env-level is locked up front.** The lock step acquires the cells of
-every env-level before the first stage's cells start. When an earlier level fails, the later
+every env-level before the first stage is released. When an earlier level fails, the later
 levels are skipped, and their cells stay locked to this pull request until it
 merges or closes, or another pull request evicts them with
 `shipmate unlock <env> --evict`.
@@ -3231,8 +3260,8 @@ merges or closes, or another pull request evicts them with
 **Every apply cell runs a pre-apply check.** "Re-run failed jobs" re-runs the failed
 stage jobs and neither `detect` nor the `lock` job, and a first attempt's stage can wait hours
 on an environment approval. So on every attempt each apply cell first runs
-the pre-apply check, read-only, after the App-key refusal and before its
-checkout and cloud credentials. It refuses unless the pull request holds the
+the pre-apply check, read-only, after the App-key refusal (for an early cell,
+also after the wait for its release) and before its checkout and cloud credentials. It refuses unless the pull request holds the
 cell's lock (an eviction, or a release after a close, takes it away), with
 `` apply aborted for `<env>` / `<stack>`: pull request #<pr> no longer holds its
 cell lock (<why>); comment `shipmate apply` again to lock it or name its holder ``,
@@ -4482,7 +4511,7 @@ App key and why a pull request's own code cannot reach it.
   levels of that DAG. A wave spans every environment of its env-level (§Env
   apply order), so `after` orders cells across environments. Within a lane
   (below), every cell of a lower wave completes before a cell of the next
-  wave starts. A cycle in the
+  wave applies. A cycle in the
   `after`/`before` graph, a stack ordered after itself included, has no first
   level. Every plan but a drift sweep refuses it, a plan with no cell
   included. Every apply form refuses it. Each refuses when
@@ -4514,13 +4543,68 @@ App key and why a pull request's own code cannot reach it.
   stage's `entry` start, and that `entry` refuses:
   `::error::stage <key> cannot start: cell <env> / <stack> of stage <key> concluded cancelled in its apply job`.
   Each stage after
-  its lane's first starts only when this run attempt's jobs show every cell of
+  its lane's first is released only when this run attempt's jobs show every cell of
   every earlier stage of its lane with `apply` and `save` jobs that succeeded; otherwise, after
   up to 2 minutes of re-reads, it refuses before its release with
   `::error::stage <key> cannot start: <reason>`, where `<reason>` names the
   first unproven cell or the stage's observed and expected cell counts. An
   earlier stage whose cell matrix ended unexpanded with no cell job refuses at
   once: `the cell matrix of stage <key> never expanded: it concluded <conclusion>`.
+- **Early cells.** A cell's `apply` job starts after its stage's `entry` job
+  succeeded. On a run that meets every condition below it starts beside that job
+  instead: it installs the tools, then waits for the stage's release. Until the
+  release it checks out no pull-request code and asks for no cloud credential.
+  `apply-run.yml`'s `detect` decides once for the whole run:
+
+  - `runs_on` is `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`,
+    `ubuntu-26.04` or `ubuntu-26.04-arm`, and `detect` itself runs on a
+    GitHub-hosted runner;
+  - the run needs at most 20 runners at once: the cells of each lane's largest
+    stage plus one, added up over the lanes;
+  - the run has at most 100 cells, over all lanes and stages;
+  - every environment its cells bind passes the environment pre-flight (§Env
+    model);
+  - neither those environments nor `shipmate-engine` has required reviewers, a
+    wait timer or a custom deployment protection rule. A failed or unreadable
+    answer counts as a rule, except that HTTP 404 for the custom rules counts as
+    none.
+
+  When one of the last four fails, `detect` logs the notice ``the cells start
+  after their stage's `entry` job: <reason>``.
+
+  On a run whose cells start early:
+
+  - `entry-beside` does the work of `entry`, and `entry` shows as skipped. On any
+    other run `entry-beside` shows as skipped.
+  - A cell whose stage is not released fails without applying, so its job is red:
+    when `entry-beside` refuses, fails or is cancelled, or when no release came
+    within 10 minutes. It also fails when the run's jobs could not be read five
+    times in a row. No later step applies it: comment the same apply command
+    again; after an automatic apply, comment `shipmate apply`, which can also apply
+    other environments' pending cells. The result comment shows it `not attempted`. Its apply check
+    returns to `queued`, titled `Failed: ...` (§Apply check lifecycle), when the
+    release began or when `entry-beside` failed before its first step ended.
+    Otherwise the run leaves the check as it was.
+  - A cell takes its place in its `apply-<env>-<stack>` group before its stage is
+    released. When `entry-beside` refuses while another run applies the cell, the
+    result comment waits until that other apply ended.
+
+  Accepted limit: an environment changed after `detect` read it. The stage's
+  `entry` checks the environments again, but its cells may have started.
+  Nothing applies without a release.
+
+  - Deleted: GitHub creates it again when the cell starts, with no secrets, no
+    reviewers and no deployment branch policy, so a workflow on any branch can
+    bind it. It stays, and every later apply that binds it refuses until it has a
+    custom branch policy
+    ([`docs/troubleshooting.md`](docs/troubleshooting.md) §this run would bind
+    GitHub Environment(s) that do not exist).
+  - Its branch policy removed: the environment keeps its secrets, and a workflow
+    on any branch can bind it. Every later apply that binds it refuses until it
+    has a custom branch policy again.
+  - Given reviewers, a wait timer or a custom rule: the cell waits for it and
+    holds its group, so other runs of the cell wait too, also when `entry`
+    refused.
 - Detect refuses before any cell runs when the apply spans more than 256
   stages, counted across lanes:
   `::error::the apply spans <n> stages (> 256), one per populated env-level and stack-wave pair; split the change.`;
@@ -4542,10 +4626,11 @@ App key and why a pull request's own code cannot reach it.
   `::error::the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.`
 - The snapshot of a stage's apply-check ids reaches the steps that release and
   complete those checks, each cell's `save` among them, in one environment
-  variable. When it is more than 120,000 UTF-8 bytes, the step
-  taking it refuses before writing it, in a stage's `entry` (and its
-  `complete`, which takes it again when `entry` wrote none) or an apply run's
-  `lock`, and none of the stage's cells applies:
+  variable; an early cell's `save` takes a snapshot of its own cell. When it is
+  more than 120,000 UTF-8 bytes, the step taking it refuses before writing it.
+  In a stage's `entry` or an apply run's `lock` none of the stage's cells then
+  applies; a `complete`, which takes it again when `entry` wrote none, writes
+  nothing:
   `::error::the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.`
 - A cell `(stack, env)` runs after these cells of each stack its stack is
   `after`, directly or transitively. "The same environment" below is the

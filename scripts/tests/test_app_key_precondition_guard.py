@@ -37,6 +37,9 @@ already decided, its caller `summary` verified the key as its own first step.
 `apply-release` carries the call under its release-mode `if:`: guard mode mints nothing and
 reads the job listing with the job's own token.
 
+`apply-snapshot` skips the call and its mint in `applied` mode only: the cells have applied, so
+nothing is left to stop, and it reads the checks with the job's own token.
+
 `apply-run.yml`'s `review` makes the call sixth, under the `admitted` gate: its three dispatch
 checks read no key, its claim step verifies the key inside `actions/claim`, and its `admit` step
 reads none. A run whose claim reads `taken` mints nothing more.
@@ -129,6 +132,7 @@ _DEGRADING = {ACTIONS / "plan-defer" / "action.yml"}
 _CONDITIONAL = {
     ACTIONS / "auto-dispatch" / "action.yml": "${{ inputs.deferred-to != '' }}",
     ACTIONS / "apply-release" / "action.yml": "${{ inputs.mode != 'guard' }}",
+    ACTIONS / "apply-snapshot" / "action.yml": "${{ inputs.mode != 'applied' }}",
     WORKFLOWS / "apply-run.yml": "${{ steps.admit.outputs.admitted == 'true' }}",
 }
 
@@ -181,6 +185,7 @@ def test_every_mint_site_verifies_the_key_arrived():
 _SNAPSHOT_MINT = {
     "name": "Mint App installation token",
     "id": "token",
+    "if": "${{ inputs.mode != 'applied' }}",
     "uses": "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
     "with": {
         "client-id": "${{ inputs.app-id }}",
@@ -202,6 +207,7 @@ _SNAPSHOT_SNAP = {
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
         "SHIPMATE_STAGE_KEY": "${{ inputs.key }}",
         "SHIPMATE_STAGE": "${{ inputs.stage }}",
+        "SHIPMATE_SNAPSHOT_MODE": "${{ inputs.mode }}",
     },
     "run": (
         "set -euo pipefail\n"
@@ -224,10 +230,13 @@ def test_snapshot_action_steps_are_the_key_check_the_snapshot_then_the_mint():
 
     Mutations: delete the verify step; drop the mint step; restore the flip step; restore
     `COUNTED` to the `snap` env; rename the `snap` env's `SHIPMATE_STAGE_KEY` or
-    `SHIPMATE_STAGE`; list with `checks "$HEAD_SHA" '.check_runs[]'`.
+    `SHIPMATE_STAGE`; list with `checks "$HEAD_SHA" '.check_runs[]'`; drop the env's
+    `SHIPMATE_SNAPSHOT_MODE`; skip the key check or the mint on an empty `private-key` instead of
+    in `applied`.
     """
     doc = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
-    assert doc["runs"]["steps"] == [_call(_ACTION_WITH), _SNAPSHOT_SNAP, _SNAPSHOT_MINT]
+    verify = _call(_ACTION_WITH) | {"if": "${{ inputs.mode != 'applied' }}"}
+    assert doc["runs"]["steps"] == [verify, _SNAPSHOT_SNAP, _SNAPSHOT_MINT]
 
 
 def test_the_shared_check_says_why_the_key_did_not_arrive():

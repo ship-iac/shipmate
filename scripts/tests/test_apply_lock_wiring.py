@@ -413,6 +413,19 @@ def _call_output(workflow, name, ctx):
     return evaluate(workflow_yaml(workflow)["on"]["workflow_call"]["outputs"][name]["value"], ctx)
 
 
+def _stage_output(name, output, value):
+    """`stage.yml`'s output `name` when one `entry` job wrote `value` to its `output` and the other
+    was skipped, the same whichever ran."""
+    jobs = ("entry", "entry-beside")
+    empty = {f"jobs.{job}.outputs.{output}": "" for job in jobs}
+    first, second = (
+        _call_output("stage.yml", name, {**empty, f"jobs.{job}.outputs.{output}": value})
+        for job in jobs
+    )
+    assert first == second
+    return first
+
+
 def _summary_with(name, ctx):
     (step,) = [
         s
@@ -432,7 +445,8 @@ def test_an_acquiring_entrys_refusal_reaches_the_summary():
     output reaches the caller through three levels (run 48010348519), and an earlier succeeding
     leg that writes nothing does not blank it (run 48021568084).
 
-    Mutations: drop the `waves` fallback from `summary`'s `lock-refusal` -- red; read
+    Mutations: drop the `waves` fallback from `summary`'s `lock-refusal` -- red; drop
+    `|| jobs.entry-beside.outputs.refusal` from `stage.yml`'s output -- red; read
     `jobs.stage.outputs.refusal` in `lane.yml`'s output -- red."""
     entry = _entry_refusal(_HANDOFF, verify=_VERIFY_REFUSAL)
     assert entry == _VERIFY_REFUSAL
@@ -441,7 +455,7 @@ def test_an_acquiring_entrys_refusal_reaches_the_summary():
 
 def _summary_lock_refusal(entry):
     """`summary`'s `lock-refusal` after a skipped `lock` job, from an `entry` refusal."""
-    stage = _call_output("stage.yml", "entry_refusal", {"jobs.entry.outputs.refusal": entry})
+    stage = _stage_output("entry_refusal", "refusal", entry)
     lane = _call_output("lane.yml", "entry_refusal", {"jobs.stage.outputs.entry_refusal": stage})
     waves = _call_output("waves.yml", "entry_refusal", {"jobs.lane.outputs.entry_refusal": lane})
     summary = {"needs.lock.outputs.refusal": "", "needs.waves.outputs.entry_refusal": waves}
@@ -463,9 +477,7 @@ def test_an_acquiring_entrys_rule_refusal_reaches_the_summary():
         workflow_jobs("stage.yml")["entry"]["outputs"]["refused_by_rule"],
         {"steps.acquire.outputs.refused_by_rule": "true"},
     )
-    stage = _call_output(
-        "stage.yml", "entry_refused_by_rule", {"jobs.entry.outputs.refused_by_rule": entry}
-    )
+    stage = _stage_output("entry_refused_by_rule", "refused_by_rule", entry)
     lane = _call_output(
         "lane.yml", "entry_refused_by_rule", {"jobs.stage.outputs.entry_refused_by_rule": stage}
     )
