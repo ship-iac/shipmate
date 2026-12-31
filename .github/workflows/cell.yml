@@ -151,7 +151,8 @@ jobs:
           environment: ${{ inputs.environment }}
           state: ${{ needs.apply.outputs.state }}
       # An early cell starts before its stage's snapshot exists. After the state step, so only a
-      # confirmed cell's checks are read. A failure fails `save`, and `complete` writes the check.
+      # confirmed cell's checks are read. A failure fails `save`: later stages do not start, and
+      # `complete` writes the check.
       - name: Read this cell's check ids
         id: snap
         if: ${{ inputs.early && needs.apply.result == 'success' }}
@@ -161,9 +162,9 @@ jobs:
           head-sha: ${{ inputs.head_sha }}
           waves-json: ${{ format('{{"cell":[{{"stack":{0},"environment":{1},"plan_run_id":{2},"plan_sha256":{3}}}]}}', toJSON(inputs.stack), toJSON(inputs.environment), toJSON(fromJSON(inputs.cell).plan_run_id), toJSON(fromJSON(inputs.cell).plan_sha256)) }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
-      # Runs only after the state step succeeded. A failed or unreadable check read or write leaves
-      # `save` green, so later stages start, and `unwritten` has the stage's `complete` write the
-      # check. GitHub skips a job output that contains a secret's value; a lost flag leaves it open.
+      # Runs only after the steps above succeeded. A failed or unreadable check read or write here leaves
+      # `save` green, so later stages start, and `unwritten` has the stage's `complete` write the check.
+      # GitHub skips a job output that contains a secret's value; a lost flag leaves the check open.
       - name: Complete this cell's apply check
         id: complete
         if: ${{ needs.apply.result == 'success' }}

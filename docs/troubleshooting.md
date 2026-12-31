@@ -270,7 +270,7 @@ combining fourteen live probes.
   shipmate runs plan cells there. An apply or shared environment with no deployment branch
   policy warns, because every apply and unlock binding it refuses. So does one
   whose policy is not a custom policy:
-  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so an apply or unlock that binds it is refused before any cell binds it; in an apply, earlier stages may already have applied. On a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
+  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so an apply or unlock that binds it is refused; in an apply, earlier stages may already have applied. On a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
   Run `scripts/onboard`: it reports `update <name>` and replaces the policy
   with a custom one naming the default branch.
 - **The secrets a plan environment holds, names only.** The API never returns a
@@ -950,9 +950,10 @@ An apply run or unlock run stopped in an environment pre-flight:
 - A `shipmate unlock` run's `detect` runs the same pre-flight over the cells it
   unlocks and refuses with the same text.
 
-The pre-flight runs before any cell binds the environment. On an apply run whose cells
-start early, `detect` makes that check, for every level; when it fails, no cell starts
-early.
+The refusal comes before any cell that binds the environment applies or unlocks. On an apply run whose
+cells start early, `detect` makes the same check for every level before any cell binds an
+environment, and each stage's `entry` repeats it before the release. When the check in
+`detect` fails, no cell starts early.
 
 The error names
 every environment that pre-flight checked and the repository does not have; a
@@ -1705,8 +1706,10 @@ each stop leaves:
 
 - **Stage `entry`.** Stopped once its stage release began (phase `releasing`),
   `complete` runs and writes back the checks it flipped. Stopped earlier, or
-  after a refusal, `complete` skips and no check was flipped. An early cell of
-  the stage fails at its wait and does not apply. A lost runner also ends the job
+  after a refusal, `complete` skips and no check was flipped. When
+  `Release the stage` did not succeed, an early cell of the stage fails at its wait
+  and does not apply. After a successful release a cell may have applied: read its
+  `apply` and `save` jobs and its apply check first. A lost runner also ends the job
   `cancelled`, after about 35 minutes: `complete` then runs, and writes back only
   the checks still `in_progress` under the run. In every case,
   comment `shipmate apply` again; a lock it created stays held by this pull

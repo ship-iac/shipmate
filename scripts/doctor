@@ -594,7 +594,7 @@ _EARLIER_STAGES = "in an apply, earlier stages may already have applied"
 def _missing(name, env, role):
     """One absent environment of the selected naming, said per role: a plan job runs in
     the environment GitHub auto-creates empty, and `verify-environments` refuses an apply
-    or unlock binding it before any cell binds it. A shared environment is one name on both
+    or unlock binding it. A shared environment is one name on both
     paths: its plan job creates it empty, with no branch policy, so `verify-environments`
     refuses its apply or unlock until it exists with a custom one."""
     plan = (
@@ -603,10 +603,10 @@ def _missing(name, env, role):
     )
     effect = {
         "plan": plan,
-        "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused before any cell "
-        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_STAGES}",
-        "shared": f"{plan}, and an apply or unlock of those stacks is refused before any cell "
-        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_STAGES}",
+        "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused until it "
+        f"exists with a custom deployment branch policy; {_EARLIER_STAGES}",
+        "shared": f"{plan}, and an apply or unlock of those stacks is refused until it "
+        f"exists with a custom deployment branch policy; {_EARLIER_STAGES}",
     }[role]
     return f"GitHub Environment `{name}` does not exist: {effect}. Create it."
 
@@ -807,8 +807,8 @@ def _env_protection_warnings(ctx):
                     (
                         f"GitHub Environment `{name}` has no deployment branch policy, so a "
                         "workflow on any branch can bind it and reach its secrets and OIDC "
-                        "role, and an apply or unlock that binds it is refused before any cell "
-                        f"binds it; {_EARLIER_STAGES}. Run `scripts/onboard` "
+                        "role, and an apply or unlock that binds it is refused; "
+                        f"{_EARLIER_STAGES}. Run `scripts/onboard` "
                         "(docs/getting-started.md), which scopes each apply environment to the "
                         "default branch, or set the policy in the environment's settings."
                     ),
@@ -820,8 +820,8 @@ def _env_protection_warnings(ctx):
                     WARNING,
                     (
                         f"GitHub Environment `{name}`'s deployment branch policy is not a "
-                        "custom policy, so an apply or unlock that binds it is refused before any "
-                        f"cell binds it; {_EARLIER_STAGES}. On a repository that protects its "
+                        "custom policy, so an apply or unlock that binds it is refused; "
+                        f"{_EARLIER_STAGES}. On a repository that protects its "
                         "default branch with a ruleset only, a protected-branches policy admits "
                         "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), "
                         "which replaces it with a custom policy naming the default branch, or "

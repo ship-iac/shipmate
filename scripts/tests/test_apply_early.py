@@ -159,6 +159,29 @@ def test_the_widest_moment_needs_at_most_20_runners(gh, early, lanes, runners):
         assert gh.asked == {}
 
 
+@pytest.mark.parametrize(
+    ("lanes", "cells"),
+    [
+        ([_lane(*[10] * 10)], 100),
+        ([_lane(*[10] * 10, 1)], 101),
+        ([_lane(*[5] * 10), _lane(*[5] * 10)], 100),
+        ([_lane(*[5] * 10), _lane(1, *[5] * 10)], 101),
+    ],
+)
+def test_a_run_of_more_than_100_cells_is_not_early(gh, early, lanes, cells):
+    """Every stage of every lane counts, and at most 12 runners are needed at once. Mutations: drop
+    the check; `>=` for `>`; the largest lane alone; each lane's largest stage; the check after
+    the listing."""
+    if cells == 100:
+        assert early(lanes) is None
+    else:
+        assert early(lanes) == (
+            "the run has 101 cells, and more than 100 waiting cells can use up the job token's "
+            "API calls"
+        )
+        assert gh.asked == {}
+
+
 NOT_LISTED = "GitHub Environment `shipmate-engine` is not listed"
 UNREAD = "GitHub Environment `prod` shows no list of protection rules"
 
@@ -253,14 +276,17 @@ def test_a_run_without_a_cell_is_not_early(gh, early, lanes, projections):
         {"total_count": 1, "custom_deployment_protection_rules": []},
         {**ONE_RULE, "total_count": 0},
         {"total_count": 0},
+        {**NO_RULES, "total_count": False},
+        {**NO_RULES, "total_count": 0.0},
         {},
         [],
     ],
-    ids=["rule", "count", "list", "no-list", "empty", "no-mapping"],
+    ids=["rule", "count", "list", "no-list", "false", "float", "empty", "no-mapping"],
 )
 @pytest.mark.parametrize("name", ["prod", "shipmate-engine"])
 def test_a_custom_rule_or_an_unknown_shape_is_not_early(gh, early, name, answer):
-    """Mutations: drop the compare; compare the count alone; the list alone."""
+    """Mutations: drop the compare; compare the count alone; the list alone; drop the
+    type check of the count."""
     gh.answers[_rules_path(name)] = answer
     assert early() == f"GitHub Environment `{name}` has, or can have, custom protection rules"
 

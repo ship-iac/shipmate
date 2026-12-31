@@ -5,6 +5,7 @@ Writes the output `early=true` when all of these hold:
 
 - the run needs at most `MAX_RUNNERS` runners at once: each lane's largest stage plus one for its
   `entry`, added up;
+- the run has at most `MAX_CELLS` cells, all lanes and stages together;
 - `verify-environments` passes over the bindings of every level;
 - every binding and `shipmate-engine` is in the environments listing, without reviewers, a wait
   timer or another rule that delays a job (`approval_rules`), and without a custom deployment
@@ -40,6 +41,9 @@ ve = _load("verify-environments")
 
 #: The jobs GitHub's free plan runs at once. Waiting cells past it can keep `entry` queued.
 MAX_RUNNERS = 20
+#: Each waiting cell lists the run's jobs, 1 to 8 times in live runs of 2026-12-31, one call per 100
+#: jobs, and a job token has 5,000 calls an hour (measured).
+MAX_CELLS = 100
 #: Seconds all reads together may take.
 READ_LIMIT = 15
 
@@ -65,7 +69,9 @@ def check_custom_rules(name):
         if "HTTP 404" in str(exc):
             return
         raise
-    if answer != {"total_count": 0, "custom_deployment_protection_rules": []}:
+    none = {"total_count": 0, "custom_deployment_protection_rules": []}
+    # `False` and `0.0` equal 0.
+    if answer != none or type(answer["total_count"]) is not int:
         raise SystemExit(f"GitHub Environment `{name}` has, or can have, custom protection rules")
 
 
@@ -76,6 +82,12 @@ def check():
     if runners > MAX_RUNNERS:
         raise SystemExit(
             f"the run can need {runners} runners at once, and more than {MAX_RUNNERS} can queue"
+        )
+    cells = sum(sum(lane["counts"]) for lane in lanes)
+    if cells > MAX_CELLS:
+        raise SystemExit(
+            f"the run has {cells} cells, and more than {MAX_CELLS} waiting cells can use up the "
+            "job token's API calls"
         )
     levels = map(json.loads, json.loads(os.environ["SHIPMATE_PROJECTIONS"]))
     bindings = sorted({name for level in levels for name in ve.required_bindings(level)})

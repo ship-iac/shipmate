@@ -706,7 +706,8 @@ the head (§Plan comment).
   inside an auto-created environment holds no reviewers, no wait timer and no
   deployment branch policy, against the right code and the right state.
 - **A binding that names no existing environment, or one without a custom
-  deployment branch policy, is refused before any cell binds it.** The pre-flight runs:
+  deployment branch policy, is refused before any cell that binds it applies or unlocks.** The
+  pre-flight runs:
   - in `apply-run.yml`'s `lock`, over every cell of an apply run's first
     populated env-level, in every lane, when the run has more than one lane;
   - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
@@ -715,9 +716,12 @@ the head (§Plan comment).
     again;
   - in `unlock.yml`'s `detect`, over the cells a `shipmate unlock` run unlocks.
 
-  `apply-run.yml`'s `detect` also checks the environments of every level before it
-  lets cells start early (§Fan-out, Early cells). It refuses nothing: when the
-  check fails, the cells start after `entry`, whose own pre-flight refuses.
+  On an unlock, and on an apply run whose cells start after `entry`, that is before any
+  cell binds the environment. `apply-run.yml`'s `detect` checks the environments of every
+  level before it lets cells start early (§Fan-out, Early cells), so before any of them
+  binds one, and each stage's `entry` checks again before the release. The check in
+  `detect` refuses nothing: when it fails, the cells start after `entry`, whose own
+  pre-flight refuses.
 
   The pre-flight takes the GitHub Environment
   each cell it covers binds, lists the repository's environments once,
@@ -742,7 +746,7 @@ the head (§Plan comment).
   verified before it applies.
   - Its own failures are fail-closed as well. A listing that could not be read,
     or one whose `total_count` exceeds the number of environments returned,
-    fails the run rather than letting a cell bind — a check that did not
+    fails the run rather than letting a cell apply or unlock — a check that did not
     happen is not a passed check. An unread listing's refusal names the
     cause; a 5xx, a timeout and most connection errors are retried twice first,
     and a rate limit refuses at once and needs a wait before the next command.
@@ -4557,6 +4561,7 @@ App key and why a pull request's own code cannot reach it.
     GitHub-hosted runner;
   - the run needs at most 20 runners at once: the cells of each lane's largest
     stage plus one, added up over the lanes;
+  - the run has at most 100 cells, over all lanes and stages;
   - every environment its cells bind passes the environment pre-flight (§Env
     model);
   - neither those environments nor `shipmate-engine` has required reviewers, a
@@ -4564,7 +4569,7 @@ App key and why a pull request's own code cannot reach it.
     answer counts as a rule, except that HTTP 404 for the custom rules counts as
     none.
 
-  When one of the last three fails, `detect` logs the notice ``the cells start
+  When one of the last four fails, `detect` logs the notice ``the cells start
   after their stage's `entry` job: <reason>``.
 
   On a run whose cells start early:
