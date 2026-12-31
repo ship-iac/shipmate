@@ -303,7 +303,8 @@ def test_the_action_declares_exactly_these_outputs():
             "description": (
                 "JSON object mapping each stage key snapshotted to the pre-existing "
                 "apply-check ids of that stage's cells; `{}` for an empty stage. Over 120,000 "
-                "UTF-8 bytes the step refuses and writes none."
+                "UTF-8 bytes the step refuses and writes none. With `recover`, a completed cell "
+                "maps to the ids of its older open duplicates, or to `[]`."
             ),
             "value": "${{ steps.snap.outputs.by_wave }}",
         },
@@ -742,3 +743,141 @@ def test_the_stage_input_is_declared_exactly():
         "required": False,
         "default": "",
     }
+
+
+def test_the_mode_input_is_declared_exactly():
+    """Mutation: default to `recover` -- red."""
+    action = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
+    assert action["inputs"]["mode"] == {
+        "description": (
+            "`before`: the cells have not applied. `applied`: they have, in this run; the App key "
+            "is neither checked nor used. `recover`: some may have; a cell whose check of this "
+            "plan is `completed` with `success` is kept instead of refused. Any other value "
+            "refuses."
+        ),
+        "required": False,
+        "default": "before",
+    }
+
+
+_DNS = "shipmate / apply / dev / dns"
+
+#: The refusal for `dns` with no usable check, in `applied` and `recover`, hand-written.
+_NONE_AFTER = (
+    f"::error::no App-authored apply check named '{_DNS}' that is not yet completed and records "
+    f"plan run {PLAN_RUN} with its plan-text digest on the head SHA, so no check of this cell can "
+    "be completed here. Comment `shipmate plan`; a cell that applied then plans no change."
+)
+_NONE_BEFORE = _NONE_APP.replace("dev-eu / stacks/app", "dev / dns")
+
+
+def _done(cid, app_id=APP_ID, conclusion="success", **record):
+    return {
+        **check(_DNS, cid, app_id, **record),
+        "status": "completed",
+        "conclusion": conclusion,
+    }
+
+
+def _run_mode(monkeypatch, tmp_path, mode, runs):
+    """`main` in `mode` over the one cell `dns` and the check runs `runs`; the `by_wave` line."""
+    out = _main_env(monkeypatch, tmp_path, "L0-W0")
+    monkeypatch.setenv("SHIPMATE_SNAPSHOT_MODE", mode)
+    stdin = io.StringIO("\n".join(json.dumps(r) for r in runs))
+    monkeypatch.setattr(apply_snapshot.sys, "stdin", stdin)
+    apply_snapshot.main()
+    return out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("mode", "refusal"), [("before", _NONE_BEFORE), ("applied", _NONE_AFTER)])
+def test_a_completed_cell_refuses_outside_recover(monkeypatch, tmp_path, mode, refusal):
+    """Mutations: accept a completed check in every mode -- both red; use one refusal text for
+    every mode -- one red."""
+    with pytest.raises(SystemExit) as exc:
+        _run_mode(monkeypatch, tmp_path, mode, [_done(1)])
+    assert str(exc.value) == refusal
+
+
+@pytest.mark.parametrize("mode", ["", "Recover", "after"])
+def test_an_unknown_mode_refuses(monkeypatch, tmp_path, mode):
+    """The cell has an open check, so nothing else refuses. Mutation: drop the mode check --
+    red."""
+    with pytest.raises(SystemExit) as exc:
+        _run_mode(monkeypatch, tmp_path, mode, [check(_DNS, 1)])
+    assert str(exc.value) == (
+        f"::error::the snapshot mode must be before, applied or recover (got: {mode!r})"
+    )
+
+
+@pytest.mark.parametrize("done", [[], [_done(1)]], ids=["open-only", "beside-completed"])
+@pytest.mark.parametrize("mode", ["before", "applied", "recover"])
+def test_an_open_check_of_the_plan_decides_in_every_mode(monkeypatch, tmp_path, mode, done):
+    """Mutations: let only a completed check decide in `recover` -- its open-only case refuses,
+    red; list the completed check too -- the beside-completed cases, red."""
+    runs = [*done, check(_DNS, 2)]
+    assert _run_mode(monkeypatch, tmp_path, mode, runs) == (
+        f'by_wave={{"L0-W0": {{"{_DNS}": [2]}}}}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("others", "ids"),
+    [
+        ([], []),
+        ([check(_DNS, 2, plan_run="6")], [2]),
+        ([check(_DNS, 2, plan_run="6"), check(_DNS, 3, plan_run="8")], [2]),
+        ([check(_DNS, 3, plan_run="8")], []),
+    ],
+    ids=["alone", "older-open", "older-and-newer-open", "newer-open"],
+)
+def test_recover_keeps_a_completed_cell_with_its_older_open_duplicates(
+    monkeypatch, tmp_path, others, ids
+):
+    """Mutations: leave the cell out of the snapshot -- red; map it to `[]` always -- the
+    older-open cases, red; list every open check of the name -- the newer-open cases, red."""
+    assert _run_mode(monkeypatch, tmp_path, "recover", [_done(1), *others]) == (
+        f'by_wave={{"L0-W0": {{"{_DNS}": {ids}}}}}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        pytest.param(_done(1, plan_run="6"), id="other-run"),
+        pytest.param(_done(1, plan_sha256="f" * 64), id="other-digest"),
+        pytest.param(_done(1, conclusion="neutral"), id="other-conclusion"),
+        pytest.param(_done(1, app_id=OTHER_APP_ID), id="other-app"),
+        pytest.param({**_done(1), "name": "shipmate / apply / dev / app"}, id="other-cell"),
+        pytest.param(check(_DNS, 1, plan_run="6"), id="only-older-open"),
+    ],
+)
+def test_recover_refuses_without_a_success_of_this_plan(monkeypatch, tmp_path, run):
+    """Mutations, each red on the case it names: accept a completed check of any plan; test the
+    run alone; accept any conclusion; read the listing instead of the App's checks; ignore the
+    check's name; let an older plan's open check keep the cell."""
+    with pytest.raises(SystemExit) as exc:
+        _run_mode(monkeypatch, tmp_path, "recover", [run])
+    assert str(exc.value) == _NONE_AFTER
+
+
+def test_a_kept_cell_without_ids_decides_its_siblings_and_writes_nothing():
+    """`dns` applied and has no open check; `app` was cancelled, and `web` is not listed yet.
+    `dns`'s job shows that the matrix expanded, so `web` stays unresolved.
+
+    Mutation: `classify` skips a cell without ids -- `dns` has no row, red."""
+    jobs = [
+        *JOBS,
+        _job(11, f"{STAGE_PATH} / dev / app / apply", "cancelled"),
+        _job(12, f"{STAGE_PATH} / dev / app / save", "success"),
+    ]
+    app, web = "shipmate / apply / dev / app", "shipmate / apply / dev / web"
+    by_wave = {"L0-W0": {_DNS: [], app: [2], web: [3]}}
+    rows, unresolved = apply_complete.classify(by_wave, {"L0-W0": "cancelled"}, jobs, STAGE_PATH, 1)
+    assert [(r["check"], r["conclusion"], r.get("unlisted")) for r in rows] == [
+        (app, "cancelled", None),
+        (_DNS, "success", None),
+        (web, None, True),
+    ]
+    assert unresolved == ["dev / web"]
+    writes = [w for r in apply_complete.merge(rows) for w in apply_complete.writes(r, "acme/demo")]
+    assert writes == [{"id": 2, "body": {"status": "queued"}, "title": "Cancelled"}]
