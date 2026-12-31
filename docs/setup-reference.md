@@ -331,7 +331,10 @@ Settings → Environments → `<name>` (or the API):
   ([`hardening.md`](hardening.md) #6). With them, an apply to that environment
   pauses for a named team, and that pause is the one gate an App installation
   token cannot forge, since a reviewer decision is a human action a minted
-  token cannot take. Without them the environment is self-service and applies proceed
+  token cannot take. While one environment of an apply run has reviewers, a wait
+  timer or a custom rule, each cell of that run starts only after its stage's
+  `entry` job, so every stage takes longer ([`../CONTRACT.md`](../CONTRACT.md)
+  §Fan-out, Early cells). Without them the environment is self-service and applies proceed
   unattended. On a private repository below Enterprise, GitHub refuses required
   reviewers and wait timers, so the apply gate is then an approving-review
   `pull_request` rule on the default branch, which `scripts/onboard` does not

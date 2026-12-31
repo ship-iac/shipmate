@@ -1,5 +1,5 @@
 name: shipmate apply-release
-description: Guard a stage (mode guard) or release it (mode release). The guard lets the stage start only once every earlier stage's cells have `apply` and `save` jobs that succeeded in this run attempt, waiting up to 2 minutes for unconcluded jobs, and fails the job otherwise. The release flips the stage's apply checks to in_progress, linked to this run and started at this release; a re-run writes nothing. A failed write fails the job, which skips the stage.
+description: Guard a stage (mode guard) or release it (mode release). The guard lets the stage be released only once every earlier stage's cells have `apply` and `save` jobs that succeeded in this run attempt, waiting up to 2 minutes for unconcluded jobs, and fails the job otherwise. The release flips the stage's apply checks to in_progress, linked to this run and started at this release; a re-run writes nothing. A failed write fails the job, so no cell of the stage applies.
 inputs:
   mode:
     description: "`guard` or `release`; any other value fails the job."

@@ -9,6 +9,10 @@ Wherever this page says the gate blocks or holds a merge, that holds where a
 ruleset requires `shipmate / gate` ([`concepts.md`](concepts.md) §Apply before
 merge); on a private repository on GitHub Free nothing requires it.
 
+On an apply run whose cells start early ([`../CONTRACT.md`](../CONTRACT.md) §Fan-out,
+Early cells) the job `entry-beside` does the work of a stage's `entry`, which shows as
+skipped. Wherever this page names `entry`, read the one that ran.
+
 ## Find a failure
 
 Search this page for the error text, or start from what stopped.
@@ -122,6 +126,7 @@ Search this page for the error text, or start from what stopped.
 
 - [The check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`](#an-apply-check-is-titled-failed--cancelled-not-run-or-not-applied-)
 - [``apply aborted for `<env>` / `<stack>`: ...``](#an-apply-cell-refused-apply-aborted-for-env--stack-)
+- [The cell did not apply because its stage was not released](#the-stage-was-not-released-within-600-s-or-another-failed-wait-for-the-stages-release)
 - [`Saved plan is stale`, `does not match the reviewed plan's fingerprint`](#saved-plan-is-stale-or-does-not-match-the-reviewed-plans-fingerprint)
 - [`this reviewed plan records no planned commit`, `the reviewed plan was produced from`](#this-reviewed-plan-records-no-planned-commit-or-the-reviewed-plan-was-produced-from)
 - [`no plan-text digest recorded for` (also before any cell runs), `the stored plan does not render to the plan text that was reviewed`](#no-plan-text-digest-recorded-for-or-the-stored-plan-does-not-render-to-the-plan-text-that-was-reviewed)
@@ -665,13 +670,32 @@ When a `shipmate apply` fails at `detect` or at its lock step with an `::error::
 (whatever its cause, a failed tool or API call included), its comment shows the message's
 first error on one line, in a fence under the `🔴 refused` or `🔴 failed` verdict: search
 this page for its text. The lock step is the `lock` job, or on a run of one lane, which has
-no `lock` job, the `entry` of its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`,
+no `lock` job, the `entry` of its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`, or `entry-beside`,
 step `Acquire the cell locks`); the texts are the same from either. A lock step failure that
 left a cell lock adds each lock left and the remedy after it.
 A post-merge run's `detect` refusal is also replied on the merged pull request,
 in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so). The
 reply points at the run's log: whenever the reply or any annotation is cut, the
 `detect` step's log holds the whole text on its `whole refusal:` lines, best effort, untruncated and subject to the runner's masking of secrets. A direct push or an unmapped merge replies nowhere.
+
+### `the stage was not released within 600 s`, or another failed wait for the stage's release
+
+A cell's `apply` job is red at its step `Wait for the stage's release`, and the cell did
+not apply. Only a cell that starts early has this step
+([`../CONTRACT.md`](../CONTRACT.md) §Fan-out, Early cells). Every error ends
+``, so <env> / <stack> did not apply. Other cells may have applied. Comment
+`shipmate apply` again.``
+
+| The error starts | Cause | Do |
+| --- | --- | --- |
+| `the job <stage> / entry-beside ended without releasing the stage` | The stage's `entry-beside` job refused, failed or was cancelled before its release, so each cell of the stage is red. | Fix what that job's log names, not the cells. The result comment's fence can hold the same text. Then comment `shipmate apply`. |
+| `the step 'Release the stage' of <stage> / entry-beside ended with '<conclusion>'` | The release failed or was cancelled part way. | As above. |
+| `the stage was not released within 600 s` | `entry-beside` waited for a runner, was still working, or lost its runner. GitHub takes about 35 minutes to end a job that lost its runner. | Wait until the run ends, then comment `shipmate apply`. |
+| `the run's jobs could not be read 5 times in a row` | GitHub did not answer. | Comment `shipmate apply` once the run ended. |
+| `the job <stage> / entry-beside is listed twice`, `the job <stage> / entry-beside lists the step 'Release the stage' twice`, `this job is listed as '<name>', which is no cell of a stage`, or `wait-release needs <what>` | The cell could not find the job that releases it. | Comment `shipmate apply` once the run ended. When it fails the same way, report it with the log of the cell's `apply` job. |
+
+After a refusal the cells' apply checks keep their status and title. After a failed
+release, or one that came after the 600 s, they return to `queued`, titled `Failed: ...`. "Re-run failed jobs" applies nothing.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
 
@@ -914,8 +938,7 @@ stack.
 
 ### `this run would bind GitHub Environment(s) that do not exist`
 
-An apply run or unlock run stopped in an environment pre-flight,
-before any cell bound it:
+An apply run or unlock run stopped in an environment pre-flight:
 
 - In an apply run of more than one lane, `lock` verifies the environments of the
   first populated env-level, across every lane.
@@ -925,6 +948,10 @@ before any cell bound it:
   key.
 - A `shipmate unlock` run's `detect` runs the same pre-flight over the cells it
   unlocks and refuses with the same text.
+
+The pre-flight runs before any cell binds the environment. On an apply run whose cells
+start early, `detect` makes that check, for every level; when it fails, no cell starts
+early.
 
 The error names
 every environment that pre-flight checked and the repository does not have; a
@@ -941,7 +968,7 @@ branch with a ruleset only, such a policy admitted a branch no rule covers. Noth
 either: a cell's variables come from the environment table and
 `matrix.environment`, so plan and apply hash identically whatever environment the
 job actually bound, and the apply-match fingerprint pins nothing about the
-binding. Existence and a custom branch policy, both checked before any cell
+binding. Existence and a custom branch policy, both checked before a cell
 binds the environment, are the only controls.
 
 Two fixes, and the error names both because either can be the right one:
@@ -1011,6 +1038,21 @@ policy names the wrong branches (nothing checks it; `shipmate doctor` warns on a
 missing or non-custom policy only), an environment with no approval rules (`shipmate doctor` notes
 it), and an environment deleted between the pre-flight and the cell that binds
 it.
+
+On an apply run whose cells start early, the last case can leave an empty environment.
+Someone deleted the environment after `detect` read it, and GitHub created it again when an
+early cell bound it. The stage's `entry` refuses, so nothing of that stage applies. The new
+environment holds no secrets, no reviewers and no branch policy: any branch can bind it, and
+later applies that bind it refuse with `have no deployment branch policy`.
+
+1. Run `scripts/onboard`, which gives it a custom branch policy, and put back its
+   secrets, variables and protection rules.
+2. Comment `shipmate apply`.
+
+An environment that gained reviewers, a wait timer or a custom rule after `detect` read it
+holds the early cell until the rule lets it go, also when the stage's `entry` refused.
+Other runs of that cell wait behind it. Reject the deployment, or cancel the run, from its
+run page.
 
 ### A plan or drift cell is refused before its first step
 
@@ -1609,7 +1651,7 @@ have ended.
 ### `gh did not answer within <n> s`
 
 An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
-one call, 900 for a paginated read, 480 for an artifact download, and less
+one call, 1030 for a paginated read, 480 for an artifact download, and less
 under a shared deadline, which cuts each call to the time left in it, rounded
 up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks), `shipmate doctor`'s 600 s download budget, and `plan-download`'s
@@ -1657,7 +1699,10 @@ each stop leaves:
 
 - **Stage `entry`.** Stopped once its stage release began (phase `releasing`),
   `complete` runs and writes back the checks it flipped. Stopped earlier, or
-  after a refusal, `complete` skips and no check was flipped. Either way,
+  after a refusal, `complete` skips and no check was flipped. An early cell of
+  the stage fails at its wait and does not apply. A lost runner also ends the job
+  `cancelled`, after about 35 minutes: `complete` then runs, and writes back only
+  the checks still `in_progress` under the run. In every case,
   comment `shipmate apply` again; a lock it created stays held by this pull
   request, and `shipmate unlock <env> --evict` from another pull request frees
   it.
@@ -2854,9 +2899,11 @@ instead (§An apply comment line says a cell waits on another cell).
 ### `stage <key> cannot start: <reason>`
 
 Each stage after its lane's first, before its release, reads this run attempt's
-jobs and starts only when every cell of every earlier stage of its lane has
+jobs and is released only when every cell of every earlier stage of its lane has
 `apply` and `save` jobs that succeeded ([`../CONTRACT.md`](../CONTRACT.md) §Fan-out). Nothing of
-the refused stage is released, so its checks stay pending.
+the refused stage is released, so its checks stay pending. Its early cells are red
+(§`the stage was not released within 600 s`, or another failed wait for the stage's
+release).
 
 | `<reason>` | Cause |
 | --- | --- |
@@ -4319,7 +4366,8 @@ The check went back to `queued`, titled with the outcome; the plan summary is un
 (CONTRACT.md §Apply check lifecycle). The gate stays pending.
 
 - `Failed: <first error line>`: the cell's job failed. The check's details link
-  opens that job; the line is its first error annotation. `Failed` alone: the
+  opens that job; the line is its first error annotation. An early cell whose stage's
+  release failed reads this way too. `Failed` alone: the
   job left no error annotation, or it could not be read. Fix the cause, then
   comment `shipmate apply`.
 - `Cancelled`: the cell's job was cancelled before its apply step ran, by a cancel of the run or by a
@@ -4329,8 +4377,8 @@ The check went back to `queued`, titled with the outcome; the plan summary is un
   state moved, the apply you comment then refuses the plan as stale. Re-plan: the
   plan shows what is left.
 - `Not run`: the job listing shows no start of the cell's job: its stage's
-  `entry` job failed after release began, or lost its runner at any step so no
-  `phase` reached `complete`, or the run was cancelled before the cell started. Fix what
+  `entry` job failed after release began or before its first step ended, or lost its
+  runner after release began, or the run was cancelled before the cell started. Fix what
   stopped the stage, then comment `shipmate apply`. The listing can miss a job
   that started (CONTRACT.md §Apply check lifecycle, Accepted limits): when the
   run's page shows that the cell's `apply` job did start, do not comment, and
@@ -4480,7 +4528,9 @@ docs/github-app.md` and lists nothing. Set the variable to the App's id
 The `detect` of an apply, an unlock and the post-merge run, and the snapshot step of
 `lock`, of a stage's `entry` and of its `complete`, read the head's App check runs and refuse the
 listings a gate refresh refuses: `lock` and `entry` before their cells apply,
-`complete` with no write. `detect` fails with
+`complete` with no write. An early cell's `save` takes the same snapshot after its cell
+applied. When that refuses, `save` fails, and the stage's `complete` writes the check.
+`detect` fails with
 `the check-run listing on <sha> is incomplete`, or `the check-run listing
 on <sha> holds a row that is not the shipmate App's or has no valid id, name,
 status or conclusion`. A snapshot step fails with `could not list the
@@ -4489,7 +4539,7 @@ those two lines. The causes are those under
 [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
 
 - A short or moving listing, a repeated row, a row with no id, or an unreadable
-  row: re-run the post-merge run. For `lock`, `entry` or an apply's
+  row: re-run the post-merge run. For `lock`, `entry`, `save` or an apply's
   `detect` comment the same apply command again (`shipmate apply <env>` after an
   automatic apply), because an apply's cells refuse a re-run; for an unlock's `detect`
   comment the unlock again. For `complete` see below.
@@ -4509,6 +4559,15 @@ no App-authored apply check named '<name>' that is not yet completed and records
 ```
 
 Re-plan as the message says.
+
+After an apply, in an early cell's `save` or a `complete`, the refusal ends:
+
+```text
+no App-authored apply check named '<name>' that is not yet completed and records plan run <run> with its plan-text digest on the head SHA, so no check of this cell can be completed here. Comment `shipmate plan`; a cell that applied then plans no change.
+```
+
+No unfinished check of the cell records this plan any more, for example because an earlier
+attempt of the run completed it. When the cell's newest apply check is not `success`, comment `shipmate plan`.
 
 A `complete` that refuses writes nothing, and a `complete` stopped at its
 `ubuntu-slim` runner's 15-minute cap may not finish its writes: either can
