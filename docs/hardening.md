@@ -1416,12 +1416,13 @@ which every stage passes to the cell. A repository- or organization-scoped key
 therefore makes every `apply` refuse.
 
 On a run whose cells start early (`CONTRACT.md` §Fan-out, Early cells), the
-`apply` job starts before its stage is released: beside the cell locks, the
-environment pre-flight and the other checks of its stage, not after them. The
-job holds `id-token: write` from its start. Until the release it refuses the App
-key, installs the tools and waits; it checks out nothing, requests no cloud
-credential and runs no pull-request code. A cell that is not released fails
-there. When `detect` finds required reviewers, a wait timer or a custom rule on an
+`apply` job starts before its stage is released: beside the environment pre-flight and the
+other checks of its stage, not after them. In the first stage of a run of one
+lane that includes the cell locks; a run of several lanes takes every lock before
+its first stage. The job holds `id-token: write` from its start. Until the
+release it refuses the App key, installs the tools and waits; it checks out
+nothing, requests no cloud credential and runs no pull-request code. A cell that
+is not released fails there. When `detect` finds required reviewers, a wait timer or a custom rule on an
 environment of the run, none of its cells starts early.
 
 The cell's `save` job, in the same `cell.yml` call, binds `shipmate-engine`

@@ -694,8 +694,9 @@ not apply. Only a cell that starts early has this step
 | `the run's jobs could not be read 5 times in a row` | GitHub did not answer. | Comment `shipmate apply` once the run ended. |
 | `the job <stage> / entry-beside is listed twice`, `the job <stage> / entry-beside lists the step 'Release the stage' twice`, `this job is listed as '<name>', which is no cell of a stage`, or `wait-release needs <what>` | The cell could not find the job that releases it. | Comment `shipmate apply` once the run ended. When it fails the same way, report it with the log of the cell's `apply` job. |
 
-After a refusal the cells' apply checks keep their status and title. After a failed
-release, or one that came after the 600 s, they return to `queued`, titled `Failed: ...`. "Re-run failed jobs" applies nothing.
+The red cells' apply checks return to `queued`, titled `Failed: ...`, when the release
+began or when `entry-beside` failed before its first step ended. Otherwise the run leaves
+them as they were. "Re-run failed jobs" applies nothing.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
 
@@ -1048,6 +1049,10 @@ later applies that bind it refuse with `have no deployment branch policy`.
 1. Run `scripts/onboard`, which gives it a custom branch policy, and put back its
    secrets, variables and protection rules.
 2. Comment `shipmate apply`.
+
+An environment that lost its branch policy after `detect` read it keeps its secrets, and any
+branch can bind it. The stage's `entry` and later applies refuse with the same text. Run
+`scripts/onboard`, then comment `shipmate apply`.
 
 An environment that gained reviewers, a wait timer or a custom rule after `detect` read it
 holds the early cell until the rule lets it go, also when the stage's `entry` refused.
@@ -1651,10 +1656,11 @@ have ended.
 ### `gh did not answer within <n> s`
 
 An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
-one call, 1030 for a paginated read, 480 for an artifact download, and less
-under a shared deadline, which cuts each call to the time left in it, rounded
+one call, 1030 for a paginated read, 480 for an artifact download, 15 for a
+read of `wait-release` or `wait-cells`, and less under a shared deadline, which cuts each call to the time left in it, rounded
 up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
-§Cell locks), `shipmate doctor`'s 600 s download budget, and `plan-download`'s
+§Cell locks), the 15 s `apply-early` has for all its reads,
+`shipmate doctor`'s 600 s download budget, and `plan-download`'s
 480 s deadline, whose first attempt stops early enough to leave one retry. A call with no time left is not started:
 `not sent: no time left before the deadline: <command>`.
 

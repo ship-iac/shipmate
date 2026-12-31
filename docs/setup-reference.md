@@ -331,10 +331,7 @@ Settings → Environments → `<name>` (or the API):
   ([`hardening.md`](hardening.md) #6). With them, an apply to that environment
   pauses for a named team, and that pause is the one gate an App installation
   token cannot forge, since a reviewer decision is a human action a minted
-  token cannot take. While one environment of an apply run has reviewers, a wait
-  timer or a custom rule, each cell of that run starts only after its stage's
-  `entry` job, so every stage takes longer ([`../CONTRACT.md`](../CONTRACT.md)
-  §Fan-out, Early cells). Without them the environment is self-service and applies proceed
+  token cannot take. Without them the environment is self-service and applies proceed
   unattended. On a private repository below Enterprise, GitHub refuses required
   reviewers and wait timers, so the apply gate is then an approving-review
   `pull_request` rule on the default branch, which `scripts/onboard` does not
@@ -346,7 +343,10 @@ Settings → Environments → `<name>` (or the API):
   production and leave dev self-service; the maximally-hardened position gates
   every apply environment where the plan allows it.
   [`hardening.md`](hardening.md) #6 states what each choice costs — shipmate
-  does not make it for you.
+  does not make it for you. While one environment of an apply run has reviewers, a wait
+  timer or a custom rule, each cell of that run starts only after its stage's
+  `entry` job, so every stage takes longer ([`../CONTRACT.md`](../CONTRACT.md)
+  §Fan-out, Early cells).
 - **Pair a reviewer-gated environment with `apply_mode: targeted` in
   `.github/shipmate-config.yml`.**
   Set it on the bare env's entry (`environments.prod` — neither `prod-plan`

@@ -4574,9 +4574,10 @@ App key and why a pull request's own code cannot reach it.
     when `entry-beside` refuses, fails or is cancelled, or when no release came
     within 10 minutes. It also fails when the run's jobs could not be read five
     times in a row. No later step applies it: comment `shipmate apply` again. The
-    result comment shows it `not attempted`. After a refusal its apply check
-    keeps its status and title; after a failed release, or a release that came
-    after the 10 minutes, the check reads `Failed: ...` (§Apply check lifecycle).
+    result comment shows it `not attempted`. Its apply check
+    returns to `queued`, titled `Failed: ...` (§Apply check lifecycle), when the
+    release began or when `entry-beside` failed before its first step ended.
+    Otherwise the run leaves the check as it was.
   - A cell takes its place in its `apply-<env>-<stack>` group before its stage is
     released. When `entry-beside` refuses while another run applies the cell, the
     result comment waits until that other apply ended.
@@ -4591,6 +4592,9 @@ App key and why a pull request's own code cannot reach it.
     custom branch policy
     ([`docs/troubleshooting.md`](docs/troubleshooting.md) §this run would bind
     GitHub Environment(s) that do not exist).
+  - Its branch policy removed: the environment keeps its secrets, and a workflow
+    on any branch can bind it. Every later apply that binds it refuses until it
+    has a custom branch policy again.
   - Given reviewers, a wait timer or a custom rule: the cell waits for it and
     holds its group, so other runs of the cell wait too, also when `entry`
     refused.
