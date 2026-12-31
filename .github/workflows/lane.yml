@@ -24,6 +24,8 @@ on:
       lock: { required: false, type: string, default: "" }
       # A one-cell apply run's JSON reply payload; empty on any other run.
       reply: { required: false, type: string, default: "" }
+      # Each stage's cells start beside its `entry-beside` job and wait for the release.
+      early: { required: false, type: boolean, default: false }
     outputs:
       entry_refusal: { value: "${{ jobs.stage.outputs.entry_refusal }}" }
       entry_refused_by_rule: { value: "${{ jobs.stage.outputs.entry_refused_by_rule }}" }
@@ -69,6 +71,7 @@ jobs:
       # The lane's first stage only: `lock-handoff` refuses it on any later one.
       lock: ${{ matrix.n == 0 && inputs.lock || '' }}
       reply: ${{ inputs.reply }}
+      early: ${{ inputs.early }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml.
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

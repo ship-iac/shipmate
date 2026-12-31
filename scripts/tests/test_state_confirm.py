@@ -218,6 +218,18 @@ def test_a_cell_cancelled_while_its_job_was_set_up_passes(monkeypatch):
     assert (job(), job.calls) == (0, LISTED)
 
 
+def test_an_early_cell_whose_wait_failed_passes(monkeypatch):
+    """No later step ran, so its state output is empty. Mutation: read a skipped `Apply the cell`
+    as applied in `apply-gate._applied` -- refuses, red."""
+    steps = [
+        {"name": "Wait for the stage's release", "conclusion": "failure"},
+        {"name": "Pre-apply check", "conclusion": "skipped"},
+        {"name": "Apply the cell", "conclusion": "skipped"},
+    ]
+    job = _Job(monkeypatch, state="", jobs=[_apply(1, steps, conclusion="failure"), _save(1, None)])
+    assert (job(), job.calls) == (0, LISTED)
+
+
 _ONE_UNSTARTED = [_apply(1, NOT_STARTED), _save(1, None)]
 
 

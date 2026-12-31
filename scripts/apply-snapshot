@@ -53,7 +53,9 @@ def snapshot(waves, check_runs, app_id, mode="before"):
     a re-run hits the exact-plan stale-plan fail-safe against the state the
     skipped cell already advanced. Failing pre-flight costs the run's other
     waves — and, on the bare-apply path, the successor env-levels — but
-    leaves nothing half-applied, the recoverable direction.
+    leaves nothing half-applied, the recoverable direction. `applied` and
+    `recover` refuse such a cell too: no id here means that no check can be
+    completed for it, and a snapshot without the cell would hide that.
     """
     runs = ag.from_app(check_runs, app_id)
     wanted = [cell for name in sorted(waves) for cell in waves[name] or []]
@@ -68,6 +70,7 @@ def snapshot(waves, check_runs, app_id, mode="before"):
         ]
         own = next((r for _, r in unfinished if _records(r, plan)), None)
         if own is None and mode == "recover":
+            # GitHub sets `status` to `completed` with any conclusion, so `status` needs no test.
             done = [
                 decoded(c) or {}
                 for c in runs

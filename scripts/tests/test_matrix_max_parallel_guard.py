@@ -96,6 +96,7 @@ EXPECTED_WAVES_WITH = {
     "base_sha": "${{ needs.detect.outputs.base_sha }}",
     "lock": _LOCK_HANDOFF,
     "reply": _REPLY,
+    "early": "${{ needs.detect.outputs.early == 'true' }}",
 }
 
 _CALL_PASS_THROUGH = {
@@ -106,6 +107,7 @@ _CALL_PASS_THROUGH = {
     "auto": "${{ inputs.auto }}",
     "provenance_run": "${{ inputs.provenance_run }}",
     "base_sha": "${{ inputs.base_sha }}",
+    "early": "${{ inputs.early }}",
 }
 
 #: `waves.yml`'s whole `lane` `with:`.
@@ -141,6 +143,7 @@ _OPTIONAL = {
     "base_sha": {"required": False, "type": "string", "default": ""},
     "lock": {"required": False, "type": "string", "default": ""},
     "reply": {"required": False, "type": "string", "default": ""},
+    "early": {"required": False, "type": "boolean", "default": False},
 }
 _REQUIRED = {
     "head_sha": {"required": True, "type": "string"},
@@ -216,7 +219,8 @@ def test_every_matrix_job_carries_exactly_this_strategy():
 def test_the_stage_workflows_take_no_cap():
     """Mutations: declare a `max_parallel` input on `stage.yml`; make `waves.yml`'s `tools`
     optional; `stage.yml`'s `n` of type `string`; make `lane.yml`'s `keys` optional; declare an
-    optional `by_wave` input on `stage.yml`."""
+    optional `by_wave` input on `stage.yml`; drop `early` from any of the three, or default it to
+    `true`."""
     found = {w: workflow_yaml(w)["on"]["workflow_call"]["inputs"] for w in EXPECTED_INPUTS}
     assert found == EXPECTED_INPUTS
 
@@ -236,8 +240,15 @@ EXPECTED_OUTPUTS = {
         "posted": {"value": "${{ jobs.stage.outputs.posted }}"},
     },
     "stage.yml": {
-        "entry_refusal": {"value": "${{ jobs.entry.outputs.refusal }}"},
-        "entry_refused_by_rule": {"value": "${{ jobs.entry.outputs.refused_by_rule }}"},
+        "entry_refusal": {
+            "value": "${{ jobs.entry.outputs.refusal || jobs.entry-beside.outputs.refusal }}"
+        },
+        "entry_refused_by_rule": {
+            "value": (
+                "${{ jobs.entry.outputs.refused_by_rule || "
+                "jobs.entry-beside.outputs.refused_by_rule }}"
+            )
+        },
         "posted": {"value": "${{ jobs.cell.outputs.posted }}"},
     },
 }
@@ -264,7 +275,7 @@ def test_every_stage_workflow_call_passes_these_inputs():
     until it is listed. Mutations: pass `deploy` in `lane.yml`'s `stage` call; pass `deploy` in
     `apply-run.yml`'s `waves` call; pass `by_wave: ${{ needs.lock.outputs.by_wave }}` in it; pass
     `by_wave: ${{ matrix.level == 0 && inputs.by_wave || '' }}` in `lane.yml`'s `stage` call;
-    pass `lock` to every stage in it."""
+    pass `lock` to every stage in it; drop `early` from any of the three calls."""
     callees = {f"./.github/workflows/{w}": w for w in ("waves.yml", "lane.yml", "stage.yml")}
     found = {
         (path.name, job_id): (callees[job["uses"]], job.get("with"))

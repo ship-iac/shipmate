@@ -4265,10 +4265,10 @@ Nothing was dispatched. As for a plan, push the branch to this repository
 
 ### Every engine job fails before its first step
 
-All twenty-three jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
+All twenty-four jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
 `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `publish`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
-`apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`
-and `complete`, `cell.yml` `save`, `post-merge.yml` `summary` and `replan`,
+`apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`,
+`entry-beside` and `complete`, `cell.yml` `save`, `post-merge.yml` `summary` and `replan`,
 `drift.yml` `report` and `release.yml` `release`. No `shipmate / gate` status,
 plan, doctor or apply comment, or comment reply is written, and no cell lock is released.
 

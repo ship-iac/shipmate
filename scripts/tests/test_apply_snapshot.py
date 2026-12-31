@@ -738,7 +738,7 @@ def test_the_stage_input_is_declared_exactly():
     assert action["inputs"]["stage"] == {
         "description": (
             "The calling stage's key; refuses unless `waves-json` holds it with at least one "
-            "cell. Empty where no single stage calls (the `lock` job)."
+            "cell. Empty where no single stage calls (the `lock` job, a cell's `save`)."
         ),
         "required": False,
         "default": "",

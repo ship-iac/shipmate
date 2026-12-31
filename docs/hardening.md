@@ -1425,7 +1425,7 @@ On a reused self-hosted runner, whatever the `apply` job left on the machine
 runs beside the key.
 
 These jobs bind `shipmate-engine` too and hold the App key on the `runs_on` runner: `ops` in
-`comment-ops.yml`; `review`, `lock` and `summary` in `apply-run.yml`; every stage's `entry`;
+`comment-ops.yml`; `review`, `lock` and `summary` in `apply-run.yml`; every stage's `entry` or `entry-beside`;
 `publish` and `summary` in `plan.yml`; `release` in `release.yml`; `replan` in `post-merge.yml`; and `report` in
 `drift.yml`. None runs pull-request code. On a reused self-hosted runner, whatever an earlier
 `plan`, `apply` or `unlock` job left on the machine runs beside the key.

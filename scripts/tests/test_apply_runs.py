@@ -469,28 +469,28 @@ def _full_jobs(pages):
     }
 
 
-def test_listed_jobs_reads_up_to_seventy_eight_pages():
-    """77 full pages and a short 78th are 7,799 jobs. The bound: the worst apply-run attempt,
-    from the workflow files' job lists, is 2 x 256 cell jobs + 2 x 256 stage jobs + 8 fixed apply
-    jobs + the consumer's 6 other route jobs = 1,038, and `filter=all` lists every attempt, so 78
-    pages cover 7 attempts (7,266). Mutation: `JOB_PAGES = 77` -- red."""
-    pages = _full_jobs(77)
-    pages[_jobs(78)] = {"jobs": [{"name": f"j78-{i}", "status": "completed"} for i in range(99)]}
+def test_listed_jobs_reads_up_to_ninety_one_pages():
+    """90 full pages and a short 91st are 9,099 jobs. The bound: the worst apply-run attempt,
+    from the workflow files' job lists, is 2 x 256 cell jobs + 3 x 256 stage jobs + 8 fixed apply
+    jobs + the consumer's 6 other route jobs = 1,294, and `filter=all` lists every attempt, so 91
+    pages cover 7 attempts (9,058). Mutation: `JOB_PAGES = 90` -- red."""
+    pages = _full_jobs(90)
+    pages[_jobs(91)] = {"jobs": [{"name": f"j91-{i}", "status": "completed"} for i in range(99)]}
     got = _shipmate.listed_jobs("o/r", 5, run=_Gh(pages))
-    assert got == [job for p in range(1, 79) for job in pages[_jobs(p)]["jobs"]]
-    assert len(got) == 7799
+    assert got == [job for p in range(1, 92) for job in pages[_jobs(p)]["jobs"]]
+    assert len(got) == 9099
 
 
-def test_listed_jobs_past_seventy_eight_full_pages_is_none():
-    """A 79th page may hold more jobs. Mutations: return after the last full page -- red;
-    `JOB_PAGES = 79` -- red."""
-    run = _Gh(_full_jobs(78))
+def test_listed_jobs_past_ninety_one_full_pages_is_none():
+    """A 92nd page may hold more jobs. Mutations: return after the last full page -- red;
+    `JOB_PAGES = 92` -- red."""
+    run = _Gh(_full_jobs(91))
     assert _shipmate.listed_jobs("o/r", 5, run=run) is None
-    assert run.calls == [_jobs(p) for p in range(1, 79)]
+    assert run.calls == [_jobs(p) for p in range(1, 92)]
 
 
 def test_a_runs_listing_past_ten_full_pages_is_incomplete():
-    """Only job listings read 78 pages. Mutation: pass `JOB_PAGES` to every `_pages` call --
+    """Only job listings read 91 pages. Mutation: pass `JOB_PAGES` to every `_pages` call --
     red."""
     pages = {
         _listing("pending", p): {"workflow_runs": [_apply(p * 100 + i, pr="8") for i in range(100)]}

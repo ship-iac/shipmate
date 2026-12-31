@@ -85,8 +85,8 @@ def test_cell_never_references_the_app_private_key(action):
 
 
 def test_every_stage_job_passes_or_reads_the_app_key():
-    """`entry` and `complete` read it, neither checking out repository content; `cell` passes it
-    to `cell.yml`, whose `apply` reads it only to refuse
+    """Both `entry` jobs and `complete` read it, none checking out repository content; `cell` passes
+    it to `cell.yml`, whose `apply` reads it only to refuse
     (`test_the_cell_workflow_reaches_the_app_key_only_in_these_steps`).
 
     Mutations: remove `entry`'s acquire, snapshot and release `private-key` wiring; remove
@@ -97,7 +97,7 @@ def test_every_stage_job_passes_or_reads_the_app_key():
         for n, job in workflow_jobs(STAGE).items()
         if f"secrets.{APP_KEY_ENV}" in secrets_refs(job)
     }
-    assert reading == {"entry", "cell", "complete"}
+    assert reading == {"entry", "entry-beside", "cell", "complete"}
 
 
 #: The only steps of `cell.yml` that reference the App key, by job: `apply`'s refusal, which
@@ -165,6 +165,7 @@ def test_plan_workflow_repository_content_jobs_read_no_token_or_run_check(job_id
 #: Every (workflow, job) binding `shipmate-engine`, hand-written. Each holds the App key.
 ENGINE_BOUND_JOBS = {
     ("stage.yml", "entry"),
+    ("stage.yml", "entry-beside"),
     ("stage.yml", "complete"),
     ("cell.yml", "save"),
     ("apply-run.yml", "review"),

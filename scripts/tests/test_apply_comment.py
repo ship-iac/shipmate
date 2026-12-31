@@ -1842,6 +1842,7 @@ def test_every_stage_job_is_named_for_the_cell_job_grammar():
     jobs = {j: v.get("name") for j, v in workflow_yaml("stage.yml")["jobs"].items()}
     assert jobs == {
         "entry": None,
+        "entry-beside": None,
         "cell": "${{ matrix.environment }} / ${{ matrix.stack }}",
         "complete": None,
     }

@@ -88,7 +88,8 @@ _DETECT_STEPS = {
     },
 }
 
-#: The whole `outputs:` of `apply-run.yml`'s `detect`, each read from the one step. A missing
+#: The whole `outputs:` of `apply-run.yml`'s `detect`, each read from the one step but
+#: `early`. A missing
 #: `empty` reads '' and runs `waves` red, never skips it.
 _APPLY_DETECT_OUTPUTS = {
     "levels": "${{ steps.d.outputs.levels }}",
@@ -99,6 +100,7 @@ _APPLY_DETECT_OUTPUTS = {
     "empty": "${{ steps.d.outputs.empty }}",
     "lock_in_entry": "${{ steps.d.outputs.lock_in_entry }}",
     "one_cell": "${{ steps.d.outputs.one_cell }}",
+    "early": "${{ steps.early.outputs.early }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "provenance_run": "${{ steps.d.outputs.provenance_run }}",
     "base_sha": "${{ steps.d.outputs.base_sha }}",
@@ -443,4 +445,47 @@ def test_detect_reads_the_pull_request_before_it_checks_anything_out():
     Mutation: move `pr` after the checkout."""
     steps = workflow_yaml("apply-run.yml")["jobs"]["detect"]["steps"]
     got = [s.get("id") or s["uses"].split("@")[0] for s in steps]
-    assert got == ["report", "pr", "actions/checkout", "setup", "d", "actions/upload-artifact"]
+    assert got == [
+        "report",
+        "pr",
+        "actions/checkout",
+        "setup",
+        "d",
+        "early",
+        "actions/upload-artifact",
+    ]
+
+
+#: GitHub's own Ubuntu names, as both `if:`s write them.
+_HOSTED_NAMES = (
+    'fromJSON(\'["ubuntu-latest", "ubuntu-24.04", "ubuntu-24.04-arm", '
+    '"ubuntu-26.04", "ubuntu-26.04-arm"]\')'
+)
+
+
+def test_the_early_step_is_exactly_this_step():
+    """The step runs only on GitHub's own runners, and no end of it stops the apply. Mutations:
+    drop any clause of `if:`; drop `continue-on-error`, and a failed step refuses the run; drop
+    `timeout-minutes`; swap its two inputs."""
+    steps = workflow_yaml("apply-run.yml")["jobs"]["detect"]["steps"]
+    (early,) = [s for s in steps if s.get("id") == "early"]
+    assert early == {
+        "id": "early",
+        "if": (
+            "${{ steps.d.outputs.empty == 'false' && runner.environment == 'github-hosted' && "
+            f"contains({_HOSTED_NAMES}, inputs.runs_on) }}}}"
+        ),
+        "uses": "$/actions/apply-early",
+        "continue-on-error": True,
+        "timeout-minutes": 1,
+        "with": {
+            "lanes": "${{ steps.d.outputs.lanes }}",
+            "projections": "${{ steps.d.outputs.projections }}",
+        },
+    }
+
+
+def test_the_plan_publish_job_lists_the_same_runner_names():
+    """Mutation: drop a name from `plan.yml`'s `publish` alone."""
+    publish = workflow_yaml("plan.yml")["jobs"]["publish"]
+    assert f"contains({_HOSTED_NAMES}, inputs.runs_on)" in publish["if"]

@@ -3,8 +3,9 @@ its pull request still holds the cell's lock and is open at the applied head, th
 one detect read, the cell's newest plan record still names the stage row's plan run and digest, and,
 under the auto form, the plan run detect bound is still the head's newest autoplan. A stage can wait
 hours on an environment approval, and "Re-run failed jobs" re-runs a failed stage without its
-`detect` and `lock` jobs. The check follows only the App-key refusal in `cell.yml`'s `apply`, before
-the cloud credentials. Its failure skips every step but apply-cell, which runs only to refuse, so
+`detect` and `lock` jobs. The check follows only the App-key refusal in `cell.yml`'s `apply` and,
+for an early cell, the tools and the wait for the release; the checkout and the cloud credentials
+come later. Its failure skips every step but apply-cell, which runs only to refuse, so
 the cell reports a blocked reason: the check's own refusal. The reads use the `apply` job's
 GITHUB_TOKEN.
 
@@ -119,7 +120,7 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     """Mutations: restore `if: ${{ inputs.pr_number != '' }}` (an empty-number
     command skips the check and reaches checkout, setup and the credentials step before
     apply-cell refuses); add `if: ${{ github.run_attempt > 1 }}` (first attempts skip the
-    check); move the step after the credentials step; pass
+    check); move the step before the wait for the release, or after the credentials step; pass
     `inputs.provenance_run` as `base-sha`; drop `plan-run-id` from `with:` (every
     cell refuses as missing its plan run); drop apply-cell's `if:` (a failed check skips
     apply-cell and the cell reports no blocked reason); drop its `!cancelled() &&`; pass
@@ -134,7 +135,7 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     (cell,) = [s for s in steps if str(s.get("uses", "")).endswith("apply-cell")]
     found = (
         apply["permissions"],
-        steps[1],
+        steps[3],
         cell.get("if"),
         cell["with"],
     )

@@ -22,6 +22,8 @@ on:
       # A one-cell apply run's JSON reply payload, for its cell's `save` to post the result
       # comment; empty on any other run.
       reply: { required: false, type: string, default: "" }
+      # Each stage's cells start beside its `entry-beside` job and wait for the release.
+      early: { required: false, type: boolean, default: false }
     outputs:
       entry_refusal: { value: "${{ jobs.lane.outputs.entry_refusal }}" }
       entry_refused_by_rule: { value: "${{ jobs.lane.outputs.entry_refused_by_rule }}" }
@@ -64,6 +66,7 @@ jobs:
       base_sha: ${{ inputs.base_sha }}
       lock: ${{ inputs.lock }}
       reply: ${{ inputs.reply }}
+      early: ${{ inputs.early }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml.
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
