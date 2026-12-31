@@ -122,6 +122,13 @@ def test_a_job_an_earlier_attempt_ran_releases_the_cell(gh):
     assert gh.go() == 0
 
 
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+def test_the_steps_success_counts_in_a_job_that_ended_badly(gh, conclusion):
+    """Mutation: refuse an ended job before reading its step."""
+    gh.answers = [listing(row(BESIDE, [step(), step("later")], "completed", conclusion))]
+    assert gh.go() == 0
+
+
 @pytest.mark.parametrize(
     "rows",
     [
@@ -255,24 +262,40 @@ def test_four_failed_reads_go_on_and_five_refuse(gh, bad):
     assert len(gh.asked) == 5
 
 
-def test_the_pause_grows_to_a_tenth_of_the_wait_and_stops_at_the_limit(gh):
-    """Mutations: pause 0.5 s each time; divide by 20; drop the cap at the limit, so the last
-    pause passes it."""
+def test_the_pause_grows_to_a_tenth_of_the_wait_and_leaves_a_last_read(gh):
+    """Mutations: pause 0.5 s each time; divide by 20; drop the cap, so the last pause passes the
+    limit; cap at `LIMIT`, so no read follows the last pause."""
     gh.answers = [WAITING]
     gh.assert_refused(LATE)
     assert gh.slept[:11] == [0.5] * 11
     grown = zip(gh.asked[11:], gh.slept[11:-1], strict=False)
     assert all(pause == pytest.approx(at / 10) for at, pause in grown)
-    assert gh.now == pytest.approx(600)
+    assert gh.asked[-1] == gh.now == pytest.approx(595)
     assert 50 < len(gh.asked) < 70
-    assert gh.out == f"wait-release: waited 600.0 s, {len(gh.asked)} reads\n"
+    assert gh.out == f"wait-release: waited 595.0 s, {len(gh.asked)} reads\n"
 
 
-def test_a_read_that_hangs_ends_at_the_limit(gh):
+def test_a_last_read_that_hangs_ends_at_the_limit(gh):
     """Mutation: drop `gh_deadline`."""
-    gh.answers = [WAITING] * 45 + [HANG]
+    gh.answers = [WAITING] * 61 + [HANG]
     gh.assert_refused(LATE)
+    assert gh.asked[-1] == pytest.approx(595)
     assert gh.now == pytest.approx(600)
+
+
+def test_a_call_that_hangs_is_killed_and_asked_again(gh):
+    """Mutation: drop the timeout of a call, so the release is seen after 122 s."""
+    gh.answers = [HANG, RELEASED]
+    assert gh.go() == 0
+    assert gh.now == 17
+
+
+def test_calls_that_all_hang_end_the_wait_before_the_limit(gh):
+    """Three calls a read. Mutation: drop the timeout of a call."""
+    gh.answers = [HANG]
+    gh.assert_refused("the run's jobs could not be read 5 times in a row")
+    assert len(gh.asked) == 15
+    assert gh.now < 330
 
 
 @pytest.mark.parametrize(

@@ -8,12 +8,14 @@ step counts too.
 
 Any other end is one `::error::` that ends with `REMEDY`, and exit 1: the step ended otherwise, the
 job ended without that success, the job or the step is listed twice, the cell's own job has
-another name, `MAX_ERRORS` reads in a row failed, or `LIMIT` seconds passed.
+another name, `MAX_ERRORS` reads in a row failed, or the last read before `LIMIT` seconds showed no
+release.
 
 Env: `JOB_ID` (the cell's `apply` job, `job.check_run_id`), `ENV_NAME`, `STACK`, `GH_TOKEN`
 (`actions: read`), `GITHUB_REPOSITORY`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`.
 """
 
+import functools
 import os
 
 from _shipmate import (
@@ -23,6 +25,7 @@ from _shipmate import (
     is_run_id,
     listed_jobs,
     one_line,
+    run,
     run_annotated,
     sleep,
 )
@@ -31,6 +34,10 @@ ag = _load("apply-gate")
 
 #: Seconds the wait may take, reads and pauses included.
 LIMIT = 600
+#: Seconds the last pause leaves for one more read.
+LAST_READ = 5
+#: Seconds one `gh` call may take. A read makes up to three calls a page.
+READ_TIMEOUT = 15
 #: Failed reads in a row that end the wait.
 MAX_ERRORS = 5
 #: The shortest pause after a read, and after a failed one.
@@ -90,20 +97,22 @@ def released(jobs, job_id, stack, env):
 def wait(repo, run_id, attempt, job_id, stack, env):
     start = clock()
     failed = reads = 0
+    bounded = functools.partial(run, timeout=READ_TIMEOUT)
     try:
         with gh_deadline(LIMIT):
-            while clock() - start < LIMIT:
+            while True:
                 reads += 1
-                jobs = listed_jobs(repo, run_id, counted=True, attempt=attempt)
+                jobs = listed_jobs(repo, run_id, bounded, counted=True, attempt=attempt)
                 if jobs is not None and released(jobs, job_id, stack, env):
                     return
                 failed = failed + 1 if jobs is None else 0
                 if failed == MAX_ERRORS:
                     refuse(f"the run's jobs could not be read {failed} times in a row")
                 waited = clock() - start
-                pause = max(ERROR_PAUSE if failed else PAUSE, waited / 10)
-                sleep(max(0, min(pause, LIMIT - waited)))
-        refuse(f"the stage was not released within {LIMIT} s")
+                left = LIMIT - LAST_READ - waited
+                if left <= 0:
+                    refuse(f"the stage was not released within {LIMIT} s")
+                sleep(min(max(ERROR_PAUSE if failed else PAUSE, waited / 10), left))
     finally:
         print(f"wait-release: waited {clock() - start:.1f} s, {reads} reads")
 
