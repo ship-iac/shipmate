@@ -50,7 +50,10 @@ environment name and the Terramate stack path (as emitted by
 `shipmate / plan / staging / stacks/network` and
 `shipmate / apply / staging / stacks/network`). Both name a cell `<env> / <stack>`, the
 order every cell job name uses. The check name uses the stack path, never a
-display name.
+display name. A run that refuses an unusable `env/*` tag (§Tag grammar) also
+refuses a stack with an `env/*` tag whose path holds ` / `, the separator of
+these names, as when a folder name ends with a space and the next begins with
+one.
 
 The job checks of a commented apply run (`entry.yml` route `apply`),
 `shipmate / apply / guard`, `shipmate / apply / queue`, `shipmate / apply / outcome`,

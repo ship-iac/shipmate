@@ -613,6 +613,38 @@ def test_the_local_and_env_refusal_follows_check_names(monkeypatch):
     assert stacks_by_env == {"dev": ["c"]}
 
 
+def test_every_stack_path_holding_the_job_name_separator_is_named_in_one_refusal(monkeypatch):
+    """Mutations: drop the check -- no refusal; name only the first path -- `stacks/c / d` is
+    missing; test for a space instead of ` / ` -- `stacks/my app` is named; drop the `env/*`
+    condition -- `stacks/x / y`, which has no job, is named."""
+    tree = {
+        "stacks/a / L0-W0 / dev / stacks/app": ["env/dev"],
+        "stacks/app": ["env/dev"],
+        "stacks/c / d": ["env/dev"],
+        "stacks/my app": ["env/dev"],
+        "stacks/x / y": ["shipmate/local"],
+    }
+    monkeypatch.setattr(bm, "_list_stacks", lambda all_stacks, base: list(tree))
+    monkeypatch.setattr(bm, "all_tags", lambda: tree)
+    with pytest.raises(SystemExit) as e:
+        bm.compute_cells(all_stacks=False, base="deadbeef")
+    assert str(e.value) == (
+        "::error::2 stack path(s) hold ' / ', which shipmate puts between the parts of a job "
+        "name, so the jobs of one stack could read as another's: "
+        "'stacks/a / L0-W0 / dev / stacks/app', 'stacks/c / d'. Rename the folders so that no "
+        "folder name begins or ends with a space, and push."
+    )
+
+
+def test_a_space_inside_a_folder_name_and_an_unmanaged_separator_path_do_not_refuse(monkeypatch):
+    """Mutations: test for a space instead of ` / `; drop the `env/*` condition -- each red."""
+    tree = {"stacks/my app": ["env/dev"], "stacks/x / y": ["shipmate/local"]}
+    monkeypatch.setattr(bm, "_list_stacks", lambda all_stacks, base: list(tree))
+    monkeypatch.setattr(bm, "all_tags", lambda: tree)
+    _, cells, _, _, _ = bm.compute_cells(all_stacks=False, base="deadbeef")
+    assert cells == [{"stack": "stacks/my app", "environment": "dev", "workload": ""}]
+
+
 def test_compute_cells_keeps_local_stacks_in_the_scan_set(monkeypatch):
     """The fourth element is the scan set `post-merge-detect` refuses stranded checks over; the
     fifth is `reported_unmanaged`. Mutations: drop local stacks from `unmanaged_stacks` itself

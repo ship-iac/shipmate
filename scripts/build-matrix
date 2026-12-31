@@ -939,31 +939,47 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
     return pairs
 
 
+def refuse_stacks(tags_by_stack):
+    """Refuse a stack carrying both `LOCAL_TAG` and an `env/*` tag, and a stack with an `env/*`
+    tag whose path holds ` / `, every one named in one raise. The readers of a jobs listing find a
+    cell's jobs by name (`apply-gate.cell_part`), and such a path can hold another cell's whole
+    name."""
+    envs = {s: [t for t in tags if t.startswith("env/")] for s, tags in tags_by_stack.items()}
+    errors = [
+        f"::error::stack {s!r} carries {LOCAL_TAG!r} and "
+        + ", ".join(repr(t) for t in envs[s])
+        + f": a local stack carries no env/* tag. Remove {LOCAL_TAG!r} for shipmate to run "
+        "the stack, or its env/* tags to keep it out of CI."
+        for s, tags in tags_by_stack.items()
+        if LOCAL_TAG in tags and envs[s]
+    ]
+    split = [s for s in envs if " / " in s and envs[s]]
+    if split:
+        errors.append(
+            f"::error::{len(split)} stack path(s) hold ' / ', which shipmate puts between the "
+            "parts of a job name, so the jobs of one stack could read as another's: "
+            f"{', '.join(repr(s) for s in split)}. Rename the folders so that no folder name "
+            "begins or ends with a space, and push."
+        )
+    if errors:
+        raise SystemExit("\n".join(errors))
+
+
 def env_membership(all_stacks=False, base="", check_names=True, tag_map=None):
     """({env: [stacks...]}, {stack: [tags...]}) from Terramate tags (CONTRACT tag
     grammar: env/<name>). A stack with no `env/*` tag is unmanaged: it is in the tag map,
     in no environment, and, when in `reported_unmanaged`, named in one notice scoped to what
     this call scanned.
 
-    `check_names` refuses a stack carrying both `LOCAL_TAG` and an `env/*` tag, every such
-    stack named in one raise, and an `env/<name>` tag whose name `ec.check_env_name` refuses.
-    Terramate accepts `.` and `/` in a tag, and under `layout: folder` or `workspace` no
-    table entry need check the name: a stack `c` tagged `env/a.b` and a stack `b.c` tagged
-    `env/a` would both render the artifact `plan.a.b.c`. `tag_map` goes to `tags_of`."""
+    `check_names` runs `refuse_stacks` and refuses an `env/<name>` tag whose name
+    `ec.check_env_name` refuses. Terramate accepts `.` and `/` in a tag, and under
+    `layout: folder` or `workspace` no table entry need check the name: a stack `c` tagged
+    `env/a.b` and a stack `b.c` tagged `env/a` would both render the artifact
+    `plan.a.b.c`. `tag_map` goes to `tags_of`."""
     stacks = _list_stacks(all_stacks, base)
     tags_by_stack = tags_of(stacks, tag_map)
     if check_names:
-        envs = {s: [t for t in tags_by_stack[s] if t.startswith("env/")] for s in stacks}
-        errors = [
-            f"::error::stack {s!r} carries {LOCAL_TAG!r} and "
-            + ", ".join(repr(t) for t in envs[s])
-            + f": a local stack carries no env/* tag. Remove {LOCAL_TAG!r} for shipmate to run "
-            "the stack, or its env/* tags to keep it out of CI."
-            for s in stacks
-            if LOCAL_TAG in tags_by_stack[s] and envs[s]
-        ]
-        if errors:
-            raise SystemExit("\n".join(errors))
+        refuse_stacks(tags_by_stack)
     unmanaged = reported_unmanaged(tags_by_stack)
     if unmanaged:
         scope = "stack(s)" if all_stacks else "changed stack(s)"

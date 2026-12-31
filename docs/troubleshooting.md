@@ -77,6 +77,7 @@ Search this page for the error text, or start from what stopped.
 - [`could not resolve the merge base`](#could-not-resolve-the-merge-base-of-the-pull-requests-base)
 - [`the pull request's head and its base <sha> have <n> merge bases`](#the-pull-requests-head-and-its-base-sha-have-n-merge-bases)
 - [`changed path(s) hold a double quote, a backslash or a control character`](#changed-paths-hold-a-double-quote-a-backslash-or-a-control-character)
+- [`stack path(s) hold ' / '`](#stack-paths-hold----which-shipmate-puts-between-the-parts-of-a-job-name)
 - [`plan-cell needs the expected-head input`, `The plan would describe a tree nobody reviewed`](#plan-cell-needs-the-expected-head-input-or-the-plan-would-describe-a-tree-nobody-reviewed)
 - [`cell(s) are not planned`: a cell is behind the base](#a-cell-is-behind-the-base)
 - [The pull request planned zero cells](#a-pull-request-planned-zero-cells)
@@ -626,7 +627,7 @@ that causes it merges:
 | Item | `todo` when |
 | --- | --- |
 | `unmanaged stacks` | a stack carries no `env/*` tag and no `shipmate/local` tag. It names them; shipmate runs none of them. Tag a stack kept out on purpose `shipmate/local`. |
-| `stack tags` | a stack carries two `workload/*` tags, two stack paths in one environment slug alike, a stack's `workload/*` tag is outside its environment's `workloads` list (checked only when that entry names an `identity`), or that list names a workload no stack in the environment tags. A stack carrying both `shipmate/local` and an `env/*` tag, or an `env/<name>` tag no environment can take, is never a `todo` here: `scripts/onboard` stops with the plan's refusal before printing the checklist. |
+| `stack tags` | a stack carries two `workload/*` tags, two stack paths in one environment slug alike, a stack's `workload/*` tag is outside its environment's `workloads` list (checked only when that entry names an `identity`), or that list names a workload no stack in the environment tags. A stack carrying both `shipmate/local` and an `env/*` tag, an `env/<name>` tag no environment can take, or an `env/*` tag and a path that holds ` / `, is never a `todo` here: `scripts/onboard` stops with the plan's refusal before printing the checklist. |
 | `drift sweeps` | no workflow file calls the engine's `drift.yml`; a stack × environment cell is in no drift file's `tags` query; a query, or one clause of it, matches no cell; or a sweep refuses: its query has an empty term, selects more than 256 cells, or keeps a cell whose `workload/*` tag its environment's `workloads` list does not name (checked only when that entry names an `identity`). A refused sweep runs no cell, so that file's cells count as unswept. |
 
 `drift sweeps` reads every `.yml` and `.yaml` file in `.github/workflows/` and
@@ -3743,6 +3744,27 @@ step 3. When the base brought the path
 in after the reviewed head was planned, the text stands inside `could not compare
 the merged configuration with the reviewed head`, and its advice to re-run does
 not help either.
+
+### `stack path(s) hold ' / ', which shipmate puts between the parts of a job name`
+
+The `detect` annotation reads:
+
+```text
+<n> stack path(s) hold ' / ', which shipmate puts between the parts of a job name, so the jobs of one stack could read as another's: <paths>. Rename the folders so that no folder name begins or ends with a space, and push.
+```
+
+A path holds ` / ` when a folder name ends with a space and the name of a folder
+in it begins with one. shipmate finds a cell's jobs by name, so the green jobs of
+such a stack could stand for the failed ones of another. The plan refuses before
+any cell starts and names every such path with an `env/*` tag among the changed
+stacks. A drift sweep, a bare `shipmate apply`, an `auto` apply and
+`scripts/onboard` refuse with the same text over the whole tree, a post-merge run
+over the stacks the merge changed. `shipmate unlock` does not refuse.
+
+1. Rename each folder whose name begins or ends with a space. When the stack's
+   backend key comes from its path, move its state to the new key first, or the
+   plan creates everything again.
+2. Push. The push re-plans.
 
 ### `could not resolve the merge base of the pull request's base`
 

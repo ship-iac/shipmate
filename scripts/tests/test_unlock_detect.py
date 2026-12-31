@@ -402,9 +402,12 @@ def _stub_one_pending_check(monkeypatch):
         # `shipmate/local` beside `env/dev-eu` refuses every other run. Mutation: refuse a local
         # stack's `env/*` tag regardless of `check_names` -- red.
         pytest.param("stacks/lab", ["shipmate/local", "env/dev-eu"], id="local-with-env-tag"),
+        # A path holding ` / ` refuses every other run. Mutation: refuse it regardless of
+        # `check_names` -- red.
+        pytest.param("stacks/a / b", ["env/dev-eu"], id="separator-in-path"),
     ],
 )
-def test_unlock_tolerates_another_stack_of_the_tree_whatever_its_tags(
+def test_unlock_tolerates_another_stack_of_the_tree_whatever_its_tags_or_path(
     monkeypatch, tmp_path, other, tags
 ):
     """Through the real env_membership: a stack outside the queue must not make `dev-eu` unable

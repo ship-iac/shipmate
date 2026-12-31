@@ -17,7 +17,7 @@ post-merge-detect uses.
 only its workset: unlock must reach a cell whose plan artifacts expired long
 ago. A stack with no `env/*` tag is in no environment, so it adds no
 cell and cannot make unlock unavailable. For the same reason the walk passes
-`check_names=False`: another stack's unusable `env/*` tag refuses every other
+`check_names=False`: another stack's unusable `env/*` tag or path refuses every other
 run, and must not strand this env's lock; `validate_env` checked `env` itself.
 
 `env_membership` + `cap_cells(full_tree([env], {env: queued}, ...))` rather than

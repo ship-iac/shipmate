@@ -86,7 +86,8 @@ def check_name(stack, env):
 def parse_check_name(name):
     """`(stack, env)` of the apply check name `name`, or None when `name` is outside the
     grammar: no `APPLY_PREFIX`, a first segment that is no env name, or an empty stack. An env
-    name holds no ` / ` and a stack path may, so the env is the text before the first one.
+    name holds no ` / `, so the env is the text before the first one. A plan refuses a stack path
+    holding ` / ` (`build-matrix.refuse_stacks`), but an older check may name one.
     Shape cannot tell a one-segment stack named first from an env named first:
     `shipmate / apply / dns / dev-us` parses as stack `dev-us` in env `dns`."""
     if not name.startswith(APPLY_PREFIX):
