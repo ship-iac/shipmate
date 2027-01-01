@@ -15,10 +15,17 @@ import json
 import os
 import pathlib
 import subprocess
+from types import SimpleNamespace
+from typing import Any
 
 import _shipmate
 import pytest
-from _detect_fixtures import autoplans_read, listed_autoplan, plan_listing_urls
+from _detect_fixtures import (
+    autoplans_read,
+    dispatched_plan,
+    listed_autoplan,
+    plan_listing_urls,
+)
 from _loader import (
     API_VERSION_ARGS,
     GATE_USER,
@@ -743,7 +750,8 @@ def test_the_retired_deploy_command_is_a_usage_error(tmp_path):
         "",
         (
             "::error::usage: gate-status newest|refuse-newer|checks|app-checks|moved|replan|"
-            f"published|post|hold|publishing|end|refresh <sha> ... (got {list(args)})\n"
+            f"published|post|hold|publishing|end|refresh|settle <sha> ... "
+            f"(got {list(args)})\n"
         ),
         [],
     )
@@ -3337,3 +3345,678 @@ def test_the_publishing_job_refuses_a_run_with_a_job_outside_the_entry_job():
     with pytest.raises(SystemExit) as exc:
         gs._publisher("9", jobs)
     assert exc.value.code == ("autoplan run 9 succeeded with summary jobs [] and publish jobs []")
+
+
+#: `settle`'s three writes, hand-written: the text is at most the 140 characters GitHub keeps.
+_LIVE_TEXT = (
+    "All applies are done. Plan run {} was still running. If it ended and this is still pending, "
+    "comment shipmate plan"
+)
+_GREEN = _called(GREEN)
+_UNREAD_POST = _called(
+    _status_argv(
+        "pending",
+        "All applies are done, but the plan runs of this commit could not be read. Comment "
+        "shipmate plan",
+    )
+)
+_AUTO_LIST = "the automatic plan runs of the commit"
+_PLAN_LIST = "the `shipmate plan` runs of pull request #7"
+_AUTO_READ = [
+    "gh",
+    "api",
+    (
+        "repos/acme/demo/actions/workflows/shipmate.yml/runs?event=pull_request_target"
+        f"&head_sha={SHA}&per_page=100&page=1"
+    ),
+]
+#: The calls of `settle` by name; any other call fails the test. The older runs' five listings,
+#: which answer no run, go unnamed.
+_SETTLE_READS = {
+    json.dumps(_called(CHECKS_ARGV)): "checks",
+    json.dumps(_USER): "user",
+    json.dumps(_READ): "gate",
+    json.dumps(_AUTO_READ): "auto",
+    json.dumps(_DISPATCH_READS[0]): "plans",
+    **{json.dumps(read): "older" for read in _DISPATCH_READS[1:]},
+    **{json.dumps(_jobs_read(i)): f"jobs {i}" for i in (41, 42, 100, 200)},
+}
+_PENDING = ("pending", "42", 1, _FINAL)
+_TO_LOOK = ["checks", "user", "gate"]
+_LOOK = ["plans", "auto"]
+_UNAVAILABLE = SystemExit(f"::error::{_BAD_GATEWAY}")
+_LIMITED = SystemExit(
+    "::error::command failed (1): gh api x\ngh: You have exceeded a secondary rate limit"
+)
+_NOT_FOUND = SystemExit("command failed (1): gh api x\nHTTP 404")
+
+
+def _live_post(run):
+    return _called(_status_argv("pending", _LIVE_TEXT.format(run)))
+
+
+def _job(name, conclusion="success", attempt=1, status="completed"):
+    return {
+        "name": f"shipmate / plan / {name}",
+        "status": status,
+        "conclusion": conclusion,
+        "run_attempt": attempt,
+    }
+
+
+def _job_list(*jobs, total=None):
+    rows = [{"id": i, **j} for i, j in enumerate(jobs, 1)]
+    return json.dumps({"total_count": len(rows) if total is None else total, "jobs": rows})
+
+
+_DETECTING = _job_list(_job("detect", None, status="in_progress"))
+_BY_SUMMARY = _job_list(_job("detect"), _job("summary"))
+_BY_PUBLISH = _job_list(_job("detect"), _job("publish"), _job("summary", "skipped"))
+
+
+def _auto(run_id=41, status="in_progress", attempt=1, **keys):
+    return listed_autoplan(run_id, SHA, status=status, run_attempt=attempt, **keys)
+
+
+def _without(row, key):
+    return {k: v for k, v in row.items() if k != key}
+
+
+def _runs_body(item):
+    """A run list's page: the rows `item`, or `(rows, total_count)`."""
+    rows, total = item if isinstance(item, tuple) else (item, len(item))
+    return json.dumps({"total_count": total, "workflow_runs": rows})
+
+
+def _gate_body(gate):
+    if gate is None:
+        return ""
+    state, run, status_id, text = gate
+    return _lines(
+        _status("shipmate / gate", state, _run_url(run), status_id=status_id, description=text)
+    )
+
+
+def _checks_body(item):
+    rows, total = item if isinstance(item, tuple) else (item, len(item))
+    return json.dumps({"total_count": total, "check_runs": rows})
+
+
+def _settle_gh(
+    monkeypatch, *, gates=None, auto=None, plans=None, jobs=None, posts=None, checks=None
+):
+    """Every `gh` call of `settle`, each keyword a list of answers taken in turn, the last
+    repeating: a value, a `SystemExit` to raise, or a function giving either. `jobs` maps a run id
+    to its list or one body. A `sleep` moves the clock. Returns the named calls, each write as its
+    whole argv; `deadlined` those made under a deadline; `slept`; and `clock`, a one-item list."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    seen = SimpleNamespace(calls=[], deadlined=[], slept=[], clock=[0.0])
+    sources: dict[str, Any] = {
+        "user": [str, [GATE_USER]],
+        "checks": [_checks_body, checks or [_app_rows(1, 2)]],
+        "gate": [_gate_body, gates or [_PENDING]],
+        "auto": [_runs_body, auto or [[]]],
+        "plans": [_runs_body, plans or [[]]],
+        "older": [_runs_body, [[]]],
+        "post": [str, posts or ["{}"]],
+        **{f"jobs {i}": [str, b if isinstance(b, list) else [b]] for i, b in (jobs or {}).items()},
+    }
+
+    def run(args):
+        limit = _shipmate.gh_timeout(args)
+        if limit <= 0:
+            raise SystemExit("not sent: no time left before the deadline: gh api x")
+        write = args[2].startswith("repos/acme/demo/statuses/")
+        name = "post" if write else _SETTLE_READS[json.dumps(args)]
+        if name != "older":
+            seen.calls.append(args if write else name)
+            if _shipmate._deadline is not None:
+                seen.deadlined.append(seen.calls[-1])
+        body, answers = sources[name]
+        answer = _next(answers)
+        return body(_raised(answer(limit) if callable(answer) else answer))
+
+    def sleep(seconds):
+        seen.slept.append(seconds)
+        seen.clock[0] += seconds
+
+    for name in ("run", "_run"):
+        monkeypatch.setattr(gs, name, run)
+    monkeypatch.setattr(_shipmate, "_sleep", sleep)
+    monkeypatch.setattr(_shipmate, "_clock", lambda: seen.clock[0])
+    return seen
+
+
+def _hang(seen):
+    """An answer that never comes: the call ends at its timeout."""
+
+    def answer(limit):
+        seen.clock[0] += limit
+        return _shipmate.GhTimeout("gh did not answer within 60 s: gh api x")
+
+    return answer
+
+
+def _unread_error(*lists):
+    return (
+        f"::error::could not read {' and '.join(lists)}; the gate of {SHA} is pending. Comment "
+        "shipmate plan"
+    )
+
+
+def _look_line(*runs, seconds="0.0"):
+    return f"looked for a live plan run for {seconds} s: {'; '.join(runs) or 'none'}"
+
+
+_WRITE_ANYWAY = [*_TO_LOOK, *_LOOK, "gate", _GREEN]
+
+
+@pytest.mark.parametrize(
+    ("auto", "plans"),
+    [([_auto()], []), ([], [dispatched_plan(41, "7")])],
+    ids=["automatic", "commanded"],
+)
+def test_settle_writes_pending_while_a_plan_is_live(in_process, monkeypatch, capsys, auto, plans):
+    """Mutations: skip the look -> both green; leave out the `shipmate plan` runs -> commanded
+    green."""
+    seen = _settle_gh(monkeypatch, auto=[auto], plans=[plans], jobs={41: _DETECTING})
+    assert (_cli("settle", SHA, "7"), seen.calls, capsys.readouterr()) == (
+        0,
+        [*_TO_LOOK, *_LOOK, "jobs 41", "gate", _live_post(41)],
+        ("", f"{_look_line('run 41 attempt 1: live')}\n::notice::{_LIVE_TEXT.format(41)}\n"),
+    )
+
+
+@pytest.mark.parametrize(("pr", "write"), [("7", _GREEN), ("8", _live_post(41))])
+def test_settle_reads_the_plans_of_its_own_pull_request(in_process, monkeypatch, pr, write):
+    """One live `shipmate plan` of pull request 8. Mutation: match any plan title -> 7 red. The
+    paths of both lists are hand-written, so another workflow, event or SHA is an unknown call."""
+    seen = _settle_gh(monkeypatch, plans=[[dispatched_plan(41, "8")]], jobs={41: _DETECTING})
+    jobs = ["jobs 41"] if pr == "8" else []
+    assert (_cli("settle", SHA, pr), seen.calls) == (0, [*_TO_LOOK, *_LOOK, *jobs, "gate", write])
+
+
+@bash_only
+@pytest.mark.parametrize("kind", ["autoplans", "dispatched"])
+def test_settle_runs_from_its_command_line(tmp_path, kind):
+    """Mutation: drop `settle` from `_COMMANDS` -> the usage refusal."""
+    row = _auto() if kind == "autoplans" else dispatched_plan(41, "7")
+    page1 = _lines(_status("shipmate / gate", "pending"))
+    fakes = {kind: [row], "jobs": {41: _DETECTING}, "checks": DONE, "page1": page1}
+    proc, calls = _run(tmp_path, "settle", SHA, "7", **fakes)
+    notice = f"::notice::{_LIVE_TEXT.format(41)}"
+    assert (proc.returncode, proc.stdout, proc.stderr.splitlines()[-1]) == (0, "", notice)
+    assert calls[-1] == _status_argv("pending", _LIVE_TEXT.format(41))
+
+
+_PLAN_ROW_WAITING = {**_job("x"), "name": "shipmate / comment", "conclusion": "skipped"}
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        pytest.param(_job_list(), id="no-job"),
+        pytest.param(_job_list(_PLAN_ROW_WAITING), id="no-route-row"),
+        pytest.param(_DETECTING, id="detect-running"),
+        pytest.param(_job_list(_job("detect"), _job("publish")), id="publish-alone"),
+        pytest.param(
+            _job_list(_job("publish"), _job("summary", None, status="queued")),
+            id="summary-unfinished",
+        ),
+        pytest.param(
+            _job_list(_job("publish", "failure"), _job("summary", "skipped")), id="publish-failed"
+        ),
+        pytest.param(_job_list(_job("summary", "failure")), id="summary-failed"),
+        pytest.param(_NOT_FOUND, id="jobs-failed"),
+        pytest.param(_job_list(_job("summary"), total=2), id="jobs-short"),
+        pytest.param(
+            _job_list(_job("defer"), _job("defer"), _job("summary")), id="deferred-raises"
+        ),
+    ],
+)
+def test_settle_waits_for_a_run_whose_jobs_do_not_show_it_ended(in_process, monkeypatch, jobs):
+    """Mutations in `_verdict`: read an undetermined route as False -> no-job and no-route-row
+    red; leave a run out once `detect` is listed -> detect-running red; accept `publish` alone ->
+    publish-alone and summary-unfinished red; accept a skipped `summary` alone -> publish-failed
+    red; take an unreadable listing as ended -> jobs-failed red; read the jobs uncounted ->
+    jobs-short red; go on past the `ValueError` -> deferred-raises red."""
+    seen = _settle_gh(monkeypatch, auto=[[_auto()]], jobs={41: jobs})
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
+
+
+_TITLE_EDIT = _route_jobs("router-edit-48511812657")
+
+
+@pytest.mark.parametrize(
+    ("jobs", "verdict"),
+    [
+        pytest.param(_TITLE_EDIT, "title edit or closed event", id="title-edit"),
+        pytest.param(
+            _job_list(_job("defer"), _job("detect", "skipped")), "deferred", id="deferred"
+        ),
+        pytest.param(_BY_SUMMARY, "published by summary", id="summary"),
+        pytest.param(_BY_PUBLISH, "published by publish", id="publish"),
+    ],
+)
+def test_settle_greens_past_a_run_that_publishes_nothing_more(
+    in_process, monkeypatch, capsys, jobs, verdict
+):
+    """The run is still in progress. Mutations: drop each answer of `_verdict` in turn -> its case
+    red; swap the two publishing verdicts -> summary and publish red."""
+    seen = _settle_gh(monkeypatch, auto=[[_auto()]], jobs={41: jobs})
+    assert (_cli("settle", SHA, "7"), seen.calls, capsys.readouterr()) == (
+        0,
+        [*_TO_LOOK, *_LOOK, "jobs 41", "gate", _GREEN],
+        ("", _look_line(f"run 41 attempt 1: {verdict}") + "\n"),
+    )
+
+
+def _pair(first, second):
+    """The two jobs that show each answer, at run attempts `first` and `second`."""
+    return {
+        "publish": _job_list(
+            _job("publish", attempt=first), _job("summary", "skipped", attempt=second)
+        ),
+        "deferred": _job_list(
+            _job("defer", attempt=first), _job("detect", "skipped", attempt=second)
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("attempt", "jobs"),
+    [
+        pytest.param(2, _BY_SUMMARY, id="summary-old"),
+        *[
+            pytest.param(run, _pair(*jobs)[kind], id=f"{kind}-{name}")
+            for kind in ("publish", "deferred")
+            for name, run, jobs in (
+                ("both-old", 2, (1, 1)),
+                ("first-old", 2, (1, 2)),
+                ("second-old", 2, (2, 1)),
+                ("first-missing", 1, (None, 1)),
+                ("second-missing", 1, (1, None)),
+                ("first-true", 1, (True, 1)),
+                ("second-true", 1, (1, True)),
+                ("run-missing", None, (None, None)),
+                ("run-true", True, (1, 1)),
+            )
+        ],
+        pytest.param(1, _job_list(_job("summary", attempt=True)), id="summary-true"),
+        pytest.param(True, _BY_SUMMARY, id="summary-run-true"),
+        pytest.param(None, _job_list(_job("summary", attempt=None)), id="summary-run-missing"),
+    ],
+)
+def test_settle_waits_for_a_run_whose_jobs_are_of_another_attempt(
+    in_process, monkeypatch, attempt, jobs
+):
+    """Mutations: drop the `_at` test of the publishing jobs, and of the deferred pair -> their
+    cases red; drop one name of a pair -> its one-sided cases red; compare with `==` alone in
+    `_at` -> the true and run-missing cases red."""
+    seen = _settle_gh(monkeypatch, auto=[[_auto(attempt=attempt)]], jobs={41: jobs})
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
+
+
+def test_settle_keeps_the_row_of_the_highest_attempt(in_process, monkeypatch, capsys):
+    """A re-run lists live at attempt 2, then a lagging read shows attempt 1 ended. Mutation: keep
+    the last row read -> success."""
+    lists = [([_auto(attempt=2)], 2), [_auto(status="completed", attempt=1)]]
+    seen = _settle_gh(monkeypatch, auto=lists, jobs={41: _BY_SUMMARY})
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
+    assert _look_line("run 41 attempt 2: live") in capsys.readouterr().err.splitlines()
+
+
+@pytest.mark.parametrize("attempt", [None, True, "2"])
+def test_settle_ranks_an_unreadable_attempt_above_every_int(in_process, monkeypatch, attempt):
+    """The later row's attempt matches the jobs, but the run may be at another one. Mutation: rank
+    an attempt that is no int lowest -> success."""
+    lists = [([_auto(attempt=attempt)], 2), [_auto()]]
+    seen = _settle_gh(monkeypatch, auto=lists, jobs={41: _BY_SUMMARY})
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
+
+
+def test_settle_takes_the_later_row_of_equal_attempts(in_process, monkeypatch):
+    """Mutation: keep the first row of an attempt -> pending, run 41's jobs read."""
+    seen = _settle_gh(monkeypatch, auto=[([_auto()], 2), [_auto(status="completed")]])
+    assert (_cli("settle", SHA, "7"), seen.calls) == (
+        0,
+        [*_TO_LOOK, *_LOOK, "auto", "gate", _GREEN],
+    )
+
+
+_SHORT_LIST = ([], 1)
+_NO_STATUS = {"status": None}
+
+
+@pytest.mark.parametrize(
+    ("auto", "plans", "lists"),
+    [
+        pytest.param([_NOT_FOUND], None, [_AUTO_LIST], id="auto-fails"),
+        pytest.param([_SHORT_LIST], None, [_AUTO_LIST], id="auto-short"),
+        pytest.param([[_without(_auto(), "status")]], None, [_AUTO_LIST], id="auto-no-status"),
+        pytest.param([[{**_auto(), "id": "41"}]], None, [_AUTO_LIST], id="auto-no-id"),
+        pytest.param(None, [_NOT_FOUND], [_PLAN_LIST], id="plans-fail"),
+        pytest.param(None, [_SHORT_LIST], [_PLAN_LIST], id="plans-short"),
+        pytest.param(
+            None, [[dispatched_plan(41, "7", **_NO_STATUS)]], [_PLAN_LIST], id="plans-no-status"
+        ),
+        pytest.param([_NOT_FOUND], [_NOT_FOUND], [_AUTO_LIST, _PLAN_LIST], id="both"),
+    ],
+)
+def test_settle_writes_pending_over_a_run_list_it_cannot_read(
+    in_process, monkeypatch, capsys, auto, plans, lists
+):
+    """No jobs are read. Mutations: answer none on an unread list -> success; return after the
+    write -> exit 0; raise before it -> no write; drop the row test -> the no-status cases red."""
+    seen = _settle_gh(monkeypatch, auto=auto, plans=plans)
+    assert (_cli("settle", SHA, "7"), seen.calls[-2:]) == (1, ["gate", _UNREAD_POST])
+    out, err = capsys.readouterr()
+    assert (out, err.splitlines()[-1]) == ("", _unread_error(*lists))
+    assert not [c for c in seen.calls if str(c).startswith("jobs")]
+
+
+def test_settle_ignores_an_unreadable_row_of_another_pull_request(in_process, monkeypatch):
+    """Mutation: judge every row of the commanded listing -> the unread row."""
+    plans = [[dispatched_plan(41, "8", **_NO_STATUS)]]
+    seen = _settle_gh(monkeypatch, plans=plans)
+    assert (_cli("settle", SHA, "7"), seen.calls) == (0, _WRITE_ANYWAY)
+
+
+@pytest.mark.parametrize(
+    ("fakes", "reads", "slept"),
+    [
+        ({"auto": [_SHORT_LIST, _SHORT_LIST, []]}, ["plans", *["auto"] * 3], []),
+        ({"plans": [_SHORT_LIST, _SHORT_LIST, []]}, [*["plans"] * 3, "auto"], [2, 2]),
+    ],
+    ids=["automatic", "commanded"],
+)
+def test_settle_reads_a_short_run_list_twice_more(in_process, monkeypatch, fakes, reads, slept):
+    """Mutation: `LOOK_REREADS = 1` -> the unread row."""
+    seen = _settle_gh(monkeypatch, **fakes)
+    assert (_cli("settle", SHA, "7"), seen.calls, seen.slept) == (
+        0,
+        [*_TO_LOOK, *reads, "gate", _GREEN],
+        slept,
+    )
+
+
+@pytest.mark.parametrize(
+    ("auto", "plans"),
+    [
+        ([[_auto(42, status=None), _auto()]], None),
+        (None, [[dispatched_plan(41, "7"), dispatched_plan(42, "7", **_NO_STATUS)]]),
+        ([[_auto()]], [_NOT_FOUND]),
+        ([_NOT_FOUND], [[dispatched_plan(41, "7")]]),
+    ],
+    ids=["auto-bad-row", "plans-bad-row", "plans-unread", "auto-unread"],
+)
+def test_a_live_run_wins_over_an_unread_list(in_process, monkeypatch, auto, plans):
+    """Mutations: drop the valid rows of an unread list, and answer unread before a live run ->
+    the unread row, exit 1."""
+    seen = _settle_gh(monkeypatch, auto=auto, plans=plans, jobs={41: _DETECTING})
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
+
+
+@pytest.mark.parametrize(
+    ("jobs", "write"), [(_DETECTING, _live_post(41)), (_BY_SUMMARY, _GREEN)], ids=["live", "ended"]
+)
+@pytest.mark.parametrize("name", ["auto", "plans"])
+def test_settle_judges_a_run_a_later_read_omits(in_process, monkeypatch, name, jobs, write):
+    """Mutations: keep the last read of a list only -> live red; count an omitted run as live
+    without its jobs -> ended red."""
+    row = _auto() if name == "auto" else dispatched_plan(41, "7")
+    seen = _settle_gh(monkeypatch, **{name: [([row], 2), []]}, jobs={41: jobs})
+    assert (_cli("settle", SHA, "7"), seen.calls[-3:]) == (0, ["jobs 41", "gate", write])
+
+
+def test_settle_reads_no_jobs_of_a_completed_run(in_process, monkeypatch):
+    """Mutation: judge every listed run -> its jobs are read."""
+    seen = _settle_gh(monkeypatch, auto=[[_auto(status="completed")]])
+    assert (_cli("settle", SHA, "7"), seen.calls) == (0, _WRITE_ANYWAY)
+
+
+@pytest.mark.parametrize(("auto", "plan"), [(200, 100), (100, 200)])
+def test_settle_names_the_newest_live_run(in_process, monkeypatch, auto, plan):
+    """Mutations: take the first live run, and the last, in the order read -> one case red each."""
+    jobs = {100: _DETECTING, 200: _DETECTING}
+    seen = _settle_gh(
+        monkeypatch, auto=[[_auto(auto)]], plans=[[dispatched_plan(plan, "7")]], jobs=jobs
+    )
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(200))
+
+
+_IS_GREEN = ("success", "42", 5, "")
+_NEW_HOLD = ("failure", "1000", 9, "")
+
+
+@pytest.mark.parametrize(
+    "posts", [["{}"], [_UNAVAILABLE, _UNAVAILABLE, "{}"]], ids=["one", "retry"]
+)
+def test_settle_rewrites_a_green_gate_without_a_look(in_process, monkeypatch, posts):
+    """Mutations: look whatever the gate reads, and look before a retry only -> a run list is
+    read."""
+    tries = len(posts)
+    seen = _settle_gh(monkeypatch, gates=[_IS_GREEN], auto=[[_auto()]], posts=posts)
+    assert (_cli("settle", SHA, "7"), seen.calls) == (
+        0,
+        [*_TO_LOOK, *["gate", _GREEN] * tries],
+    )
+
+
+@pytest.mark.parametrize(
+    "hold",
+    [("failure", "42", 5, ""), ("pending", "42", 5, _hold_text(42)), _NEW_HOLD],
+    ids=["failure", "publish", "newer-run"],
+)
+@pytest.mark.parametrize("later", [_PENDING, None], ids=["older", "none"])
+def test_settle_keeps_a_hold_a_later_read_does_not_show(
+    in_process, monkeypatch, capsys, hold, later
+):
+    """Mutation: call `_refuse_held` without the gate read first -> success."""
+    seen = _settle_gh(monkeypatch, gates=[hold, later])
+    assert (_cli("settle", SHA, "7"), capsys.readouterr().out) == (gs.HELD, HELD)
+    assert set(map(str, seen.calls)) == {"checks", "user", "gate", "plans", "auto"}
+
+
+def test_settle_clears_a_hold_under_a_newer_status(in_process, monkeypatch):
+    """Mutation: keep a first hold whatever the next read shows -> `HELD`."""
+    gates = [("failure", "42", 5, ""), ("pending", "42", 6, _FINAL)]
+    seen = _settle_gh(monkeypatch, gates=gates)
+    assert (_cli("settle", SHA, "7"), seen.calls) == (0, _WRITE_ANYWAY)
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["none", "live"])
+def test_settle_stops_on_a_hold_that_lands_during_the_look(in_process, monkeypatch, capsys, live):
+    """Mutations: check the hold before the look only -> a write; print the live plan's notice
+    before the write -> a second stderr line."""
+    auto = [[_auto()]] if live else None
+    seen = _settle_gh(monkeypatch, gates=[_PENDING, _NEW_HOLD], auto=auto, jobs={41: _DETECTING})
+    jobs, shown = (["jobs 41"], ["run 41 attempt 1: live"]) if live else ([], [])
+    assert (_cli("settle", SHA, "7"), seen.calls, capsys.readouterr()) == (
+        gs.HELD,
+        [*_TO_LOOK, *_LOOK, *jobs, "gate"],
+        (HELD, _look_line(*shown) + "\n"),
+    )
+
+
+@pytest.mark.parametrize("failure", [_UNAVAILABLE, _LIMITED], ids=["transient", "rate-limit"])
+@pytest.mark.parametrize("gate", [_PENDING, _IS_GREEN], ids=["pending", "own-green"])
+def test_settle_looks_again_before_it_retries_success(in_process, monkeypatch, failure, gate):
+    """A plan goes live between the two tries, also when the first `success` landed unanswered.
+    Mutations: retry with the hold check only -> a second success; skip the look when the gate
+    reads green at the retry -> own-green red."""
+    seen = _settle_gh(
+        monkeypatch,
+        gates=[_PENDING, _PENDING, gate],
+        auto=[[], [_auto()]],
+        jobs={41: _DETECTING},
+        posts=[failure, "{}"],
+    )
+    assert (_cli("settle", SHA, "7"), seen.calls) == (
+        0,
+        [*_WRITE_ANYWAY, *_LOOK, "jobs 41", "gate", _live_post(41)],
+    )
+
+
+def test_settle_keeps_the_answer_of_a_look_whose_hold_check_failed(in_process, monkeypatch):
+    """The rate-limited try's look finds a plan, its gate read fails for good, and the outer retry
+    runs while no plan is listed. Mutation: look again at each retry -> success."""
+    gates = [_PENDING, _PENDING, _UNAVAILABLE, _UNAVAILABLE, _UNAVAILABLE, _PENDING]
+    seen = _settle_gh(
+        monkeypatch,
+        gates=gates,
+        auto=[[], [_auto()], []],
+        jobs={41: _DETECTING},
+        posts=[_LIMITED, "{}"],
+    )
+    assert (_cli("settle", SHA, "7"), seen.calls) == (
+        0,
+        [*_WRITE_ANYWAY, *_LOOK, "jobs 41", *["gate"] * 4, _live_post(41)],
+    )
+
+
+def test_settle_replaces_a_retried_success_by_the_unread_row(in_process, monkeypatch, capsys):
+    """Mutation: keep `success` when only a list is unread at the retry -> success twice."""
+    seen = _settle_gh(monkeypatch, auto=[[], _NOT_FOUND], posts=[_UNAVAILABLE, "{}"])
+    assert (_cli("settle", SHA, "7"), seen.calls) == (
+        1,
+        [*_WRITE_ANYWAY, *_LOOK, "gate", _UNREAD_POST],
+    )
+    assert capsys.readouterr().err.splitlines()[-1] == _unread_error(_AUTO_LIST)
+
+
+@pytest.mark.parametrize(
+    ("auto", "write"),
+    [([_auto()], _live_post(41)), (_NOT_FOUND, _UNREAD_POST)],
+    ids=["live", "unread"],
+)
+def test_settle_checks_for_a_hold_before_it_retries_pending(
+    in_process, monkeypatch, capsys, auto, write
+):
+    """Mutation: drop `before_retry` from either `pending` write -> a second write."""
+    seen = _settle_gh(
+        monkeypatch,
+        gates=[_PENDING, _PENDING, _NEW_HOLD],
+        auto=[auto],
+        jobs={41: _DETECTING},
+        posts=[_UNAVAILABLE, "{}"],
+    )
+    assert (_cli("settle", SHA, "7"), capsys.readouterr().out) == (gs.HELD, HELD)
+    assert seen.calls[-3:] == ["gate", write, "gate"]
+
+
+def test_settle_gives_a_look_that_hangs_60_seconds(in_process, monkeypatch, capsys):
+    """Mutation: drop `gh_deadline` -> the automatic list is still read."""
+    plans = [None]
+    seen = _settle_gh(monkeypatch, plans=plans)
+    plans[0] = _hang(seen)
+    assert (_cli("settle", SHA, "7"), seen.calls, seen.slept, seen.clock) == (
+        1,
+        [*_TO_LOOK, "plans", "gate", _UNREAD_POST],
+        [],
+        [60.0],
+    )
+    err = capsys.readouterr().err.splitlines()
+    assert _look_line(seconds="60.0") in err
+    assert err[-1] == _unread_error(_AUTO_LIST, _PLAN_LIST)
+
+
+def test_settle_names_a_run_whose_jobs_outlast_the_look(in_process, monkeypatch):
+    """Mutation: answer unread when the deadline passes -> the unread row."""
+    jobs = {41: [None]}
+    seen = _settle_gh(monkeypatch, auto=[[_auto()]], jobs=jobs)
+    jobs[41][0] = _hang(seen)
+    assert (_cli("settle", SHA, "7"), seen.calls[-1], seen.clock) == (0, _live_post(41), [60.0])
+
+
+def test_settle_does_not_pause_past_the_look(in_process, monkeypatch):
+    """The first listing is short after 59 s. Mutation: drop the `_past_deadline` test -> a 2 s
+    sleep."""
+    plans = [None]
+    seen = _settle_gh(monkeypatch, plans=plans)
+
+    def slow(_):
+        seen.clock[0] += 59
+        return _SHORT_LIST
+
+    plans[0] = slow
+    assert (_cli("settle", SHA, "7"), seen.slept) == (1, [])
+
+
+@pytest.mark.parametrize("auto", [[], [_auto()]], ids=["success", "pending"])
+def test_only_the_look_runs_under_its_deadline(in_process, monkeypatch, auto):
+    """Mutation: write, or check for a hold, inside `gh_deadline` -> that call is listed."""
+    seen = _settle_gh(monkeypatch, auto=[auto], jobs={41: _DETECTING})
+    assert _cli("settle", SHA, "7") == 0
+    assert seen.deadlined == [*_LOOK, *(["jobs 41"] if auto else [])]
+
+
+@pytest.mark.parametrize(
+    ("rows", "count"),
+    [([*_app_rows(1, 1), {**_app_rows(1, 1)[0], "id": 2, "status": "queued"}], 1), ([], 0)],
+    ids=["newest-open", "no-check"],
+)
+def test_settle_stops_while_an_apply_check_is_open(in_process, monkeypatch, capsys, rows, count):
+    """Mutations: judge the oldest run of a check -> newest-open red; judge with `all(...)` ->
+    no-check red."""
+    seen = _settle_gh(monkeypatch, checks=[rows])
+    text = f"apply checks on {SHA} are not all done ({count} open); the gate is left as it is\n"
+    assert (_cli("settle", SHA, "7"), seen.calls, capsys.readouterr()) == (
+        0,
+        ["checks"],
+        (text, ""),
+    )
+
+
+@pytest.mark.parametrize(
+    ("checks", "reads"),
+    [((_app_rows(1, 2), 3), 3), ([{**_app_rows(1, 1)[0], "status": None}], 1)],
+    ids=["short", "malformed"],
+)
+def test_settle_refuses_apply_checks_it_cannot_read(in_process, monkeypatch, checks, reads):
+    """Mutations: list them uncounted -> short red; drop the row test of `app_check_runs` ->
+    malformed red."""
+    seen = _settle_gh(monkeypatch, checks=[checks])
+    assert (_cli("settle", SHA, "7"), seen.calls) == (1, ["checks"] * reads)
+
+
+@pytest.mark.parametrize(
+    ("pr", "env", "error"),
+    [
+        ("07", {}, "<pr> must be a pull request number (got: '07')"),
+        ("7", {"SHIPMATE_APP_SLUG": ""}, _SLUG_ERROR.removeprefix("::error::").rstrip("\n")),
+        (
+            "7",
+            {"SHIPMATE_APP_ID": "0"},
+            (
+                "SHIPMATE_APP_ID must be the shipmate App's decimal id (got: '0'); see "
+                "docs/github-app.md"
+            ),
+        ),
+    ],
+    ids=["pr", "slug", "app-id"],
+)
+def test_settle_refuses_a_bad_input_before_any_call(
+    in_process, monkeypatch, capsys, pr, env, error
+):
+    """Mutation: drop each test in turn -> a call."""
+    seen = _settle_gh(monkeypatch)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert (_cli("settle", SHA, pr), seen.calls, capsys.readouterr()) == (
+        1,
+        [],
+        ("", f"::error::{error}\n"),
+    )
+
+
+def test_the_live_plan_text_fits_a_status_with_the_longest_run_id():
+    """Mutation: make the text 141 characters long with that id -> red."""
+    text = gs.PLAN_LIVE.format(run="9" * 20)
+    assert (text, len(text) <= 140) == (_LIVE_TEXT.format("9" * 20), True)
+
+
+def test_refresh_reads_no_run_list(in_process, monkeypatch):
+    """Mutation: call `_live_plan` from `refresh` -> the lists are read."""
+    seen = _settle_gh(monkeypatch, auto=[[_auto()]], jobs={41: _DETECTING})
+    assert (_cli("refresh", SHA), seen.calls) == (0, [*_TO_LOOK, _GREEN])

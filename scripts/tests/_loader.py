@@ -633,7 +633,10 @@ def jsonl(*rows):
 #: ``.check_runs[]`` with ``app_id=$SHIPMATE_APP_ID``) or counted (one page,
 #: ``$FAKE_CHECKS_PAGE``, with or without ``app_id=$SHIPMATE_APP_ID``), also prints
 #: ``$FAKE_CHECKS_STDERR`` (empty when unset) to stderr.
-#: The lookup answers ``$FAKE_USER`` and ``$FAKE_USER_STDERR``.
+#: The lookup answers ``$FAKE_USER`` and ``$FAKE_USER_STDERR``. The run lists answer
+#: ``$FAKE_AUTOPLANS`` for the head's ``pull_request_target`` runs, ``$FAKE_DISPATCHED`` for the
+#: recent ``workflow_dispatch`` runs and no run for the older ones; the jobs of run ``<id>``
+#: answer ``$FAKE_JOBS_<id>``, unexpected when unset.
 _GATE_GH = (
     """\
 printf '%s\n' "$@" -- >> "$CALLS"
@@ -646,6 +649,10 @@ app_checks="$head/check-runs?filter=all&per_page=100&app_id=${SHIPMATE_APP_ID:-}
 counted="$head/check-runs?filter=all&per_page=100&page=1"
 app_counted="$head/check-runs?filter=all&app_id=${SHIPMATE_APP_ID:-}&per_page=100&page=1"
 statuses="$head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ"
+runs="api repos/acme/demo/actions/workflows/shipmate.yml/runs?event="
+page="&per_page=100&page=1 $version"
+job_run="${2#repos/acme/demo/actions/runs/}"
+job_run="${job_run%%/*}"
 if [ "$*" = "api users/shipmate-test%5Bbot%5D $version" ]; then
   printf '%s' "$FAKE_USER"
   printf '%s' "$FAKE_USER_STDERR" >&2
@@ -666,6 +673,15 @@ elif [ "$*" = "api $statuses $version" ]; then
   printf '%s' "$FAKE_PAGE1"
 elif [ "$1 $2" = "api repos/acme/demo/statuses/$FAKE_SHA" ]; then
   echo '{}'
+elif [ "$*" = "${runs}pull_request_target&head_sha=$FAKE_SHA$page" ]; then
+  printf '%s' "$FAKE_AUTOPLANS"
+elif [[ "$*" = "${runs}workflow_dispatch&created=%3E%3D"*"$page" ]]; then
+  printf '%s' "$FAKE_DISPATCHED"
+elif [[ "$*" = "${runs}workflow_dispatch&status="*"&created=%3C%3D"*"$page" ]]; then
+  echo '{"total_count": 0, "workflow_runs": []}'
+elif [[ "$job_run" =~ ^[0-9]+$ ]] && [ "$(printenv "FAKE_JOBS_$job_run")" ] \\
+  && [ "$*" = "api repos/acme/demo/actions/runs/$job_run/jobs?filter=latest$page" ]; then
+  printenv "FAKE_JOBS_$job_run"
 else
   printf 'unexpected gh call: %s\n' "$*" >&2
   exit 1
@@ -713,6 +729,10 @@ def status_argv(sha, target_url, state, description):
     ]
 
 
+def _runs_page(rows):
+    return json.dumps({"total_count": len(rows), "workflow_runs": list(rows)})
+
+
 def run_with_gate_gh(
     tmp_path,
     body,
@@ -729,6 +749,9 @@ def run_with_gate_gh(
     user=GATE_USER,
     user_rc=0,
     user_stderr="",
+    autoplans=(),
+    dispatched=(),
+    jobs=None,
     text=True,
 ):
     """``run_step`` ``body`` with ``write_python3_shim``'s ``python3`` and ``_GATE_GH`` first on
@@ -739,7 +762,9 @@ def run_with_gate_gh(
     page, whose ``total_count`` is ``checks_total``, by default the row count; ``page1`` and
     ``page2`` the statuses listing's two pages, JSON Lines each (paginated exit
     ``statuses_rc``); ``user`` and ``user_stderr`` the bot user lookup's answer (exit
-    ``user_rc``). ``text`` goes to ``run_step``.
+    ``user_rc``); ``autoplans`` and ``dispatched`` the rows of the head's automatic runs and of the
+    recent dispatched ones; ``jobs`` the jobs listing body per run id. ``text`` goes to
+    ``run_step``.
     """
     rows = [json.loads(line) for line in checks.splitlines() if line.strip()]
     total = len(rows) if checks_total is None else checks_total
@@ -756,6 +781,9 @@ def run_with_gate_gh(
         "FAKE_USER": user,
         "FAKE_USER_RC": str(user_rc),
         "FAKE_USER_STDERR": user_stderr,
+        "FAKE_AUTOPLANS": _runs_page(autoplans),
+        "FAKE_DISPATCHED": _runs_page(dispatched),
+        **{f"FAKE_JOBS_{run_id}": listing for run_id, listing in (jobs or {}).items()},
     }
     return _run_with_gh(tmp_path, body, env, _GATE_GH, fake, text)
 

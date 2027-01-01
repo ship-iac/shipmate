@@ -9,6 +9,7 @@
     gate-status publishing <sha>                 write this run's `pending` publish hold
     gate-status end <sha> <description>          turn this run's publish hold `failure`
     gate-status refresh <sha>                    green the gate once every apply check is done
+    gate-status settle <sha> <pr>                the same, but `pending` while a plan is live
     gate-status checks <sha> <jq> [--counted]    print one `jq` projection per line of check runs
     gate-status app-checks <sha>                 print the shipmate App's check runs, one per line
     gate-status moved <sha> <pr>                 print `<pr>`'s live head when it is not `<sha>`
@@ -19,22 +20,22 @@
 The gate is a commit status, not a check-run: a check-run binds to a check-suite and can land in
 a stale one when a commit carries two plan runs, which blocks the merge forever. Every write sets
 `target_url` to this run. Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`,
-`GITHUB_RUN_ID`, `SHIPMATE_APP_ID` for `refresh` and `app-checks`, each refusing one that is
-not a decimal id before any API call, and `SHIPMATE_APP_SLUG`, the shipmate App's slug, for
-`newest`, `refuse-newer`, `refresh`, `post`, `end` and `published`: each refuses an empty one
-before any API call, and looks up the id of the App's bot user `<slug>[bot]` once, before its
-first statuses listing; an invocation that lists no statuses makes no lookup. A `<sha>` that
-is not 40 lowercase hex characters is refused before any API call. A failed API call exits 1
-with an `::error::` line, except in `checks`, `moved`, `replan` and `published`. A call that
+`GITHUB_RUN_ID`, `SHIPMATE_APP_ID` for `refresh`, `settle` and `app-checks`, each refusing one
+that is not a decimal id before any API call, and `SHIPMATE_APP_SLUG`, the shipmate App's slug,
+for `newest`, `refuse-newer`, `refresh`, `settle`, `post`, `end` and `published`: each refuses an
+empty one before any API call, and looks up the id of the App's bot user `<slug>[bot]` once,
+before its first statuses listing; an invocation that lists no statuses makes no lookup. A
+`<sha>` that is not 40 lowercase hex characters is refused before any API call. A failed API call
+exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and `published`. A call that
 fails transiently retries twice, each retry noted on stderr. A gate write (`post`, `hold`,
-`publishing`, `end`, `refresh`) that GitHub's secondary rate limit refuses also waits 60 s and
-retries, noted on stderr, up to three waits per invocation.
+`publishing`, `end`, `refresh`, `settle`) that GitHub's secondary rate limit refuses also waits
+60 s and retries, noted on stderr, up to three waits per invocation.
 A hold (`is_hold`) is a `failure` gate or a publish hold: a `pending` gate whose description is
 `PUBLISH_HOLD` naming the run of its `target_url`, which a plan run writes while it publishes.
 `end` turns this run's publish hold `failure` with its description; when the newest gate is
 anything else it prints why, writes nothing and exits 0.
-`refresh` over a hold prints why, unannotated, and exits `HELD`, also when the hold appears while
-its write retries: each caller decides whether a hold fails its step. A hold from this
+`refresh` or `settle` over a hold prints why, unannotated, and exits `HELD`, also when the hold
+appears while its write retries: each caller decides whether a hold fails its step. A hold from this
 run or an older one is read again first, up to three times two seconds apart, since a statuses
 read right after this run's own write can return the write before it; only a status write
 newer than the hold, by status id, clears it. `refuse-newer` prints its
@@ -47,6 +48,13 @@ warning, and a fail-closed caller prints its own `::error::`. `--counted` lists 
 `check_runs` counted: a failed or short listing then exits 1 with an `::error::` line.
 `app-checks` writes `_shipmate.app_check_runs`' rows as `checks` writes its lines; a malformed
 `<sha>` exits 1 unannotated, and a failed, short or unreadable listing with an `::error::` line.
+
+`settle` is an apply's refresh. With every apply check done it looks for a live plan run of the
+commit, automatic or a `shipmate plan` of `<pr>`, since with auto-merge armed a green gate merges
+before that plan is known. It writes `success` when it finds none, `pending` naming the run
+(`PLAN_LIVE`, exit 0) when it finds one, and `pending` (`PLANS_UNREAD`, exit 1) when it cannot
+read the run lists. A gate that is already green is written again without a look. `refresh` does
+not look: it runs inside a plan, and the one job that can end the wait would stop on its own run.
 
 `moved` and `replan` read the pull request through `_shipmate.pr_head`. `replan` prints the
 live head when it is not `<sha>`, the pull request is open and not a draft, and no run of the
@@ -91,6 +99,7 @@ every failed or malformed read exits 1 with one unannotated stderr line: the cal
 
 import functools
 import json
+import math
 import os
 import re
 import sys
@@ -99,7 +108,11 @@ from urllib.parse import quote
 from _shipmate import (
     _CREATED_AT,
     GATE_CONTEXT,
+    SHIPMATE_WORKFLOW,
+    _listed_run,
     _load,
+    _pages,
+    _past_deadline,
     _run,
     app_check_runs,
     attempt_jobs,
@@ -111,6 +124,8 @@ from _shipmate import (
     gh_json,
     is_pr_number,
     is_run_id,
+    listed_jobs,
+    live_plan_runs,
     one_line,
     other_live_plan_run,
     pr_head,
@@ -135,6 +150,22 @@ PUBLISH_HOLD = (
 )
 HELD = 3
 NEWER = 4
+ALL_APPLIED = "all applies complete, nothing left to apply"
+#: `settle`'s `pending` descriptions, each within the 140 characters GitHub keeps, with a run id
+#: of 20 digits too.
+PLAN_LIVE = (
+    "All applies are done. Plan run {run} was still running. If it ended and this is still "
+    "pending, comment shipmate plan"
+)
+PLANS_UNREAD = (
+    "All applies are done, but the plan runs of this commit could not be read. Comment "
+    "shipmate plan"
+)
+#: Seconds one look of `settle` for a live plan may take, in the queue every gate write shares.
+LOOK_DEADLINE = 60
+#: How often, and how many seconds apart, a look reads an incomplete run list again.
+LOOK_REREADS = 2
+LOOK_REREAD_WAIT = 2
 #: How long `replan` waits for the push that moved the head to list its autoplan run: a push, a
 #: ready click and a reopen each listed theirs within 7.8 s of the pull request showing it, over
 #: five trials each on a sample repository in November 2026.
@@ -270,15 +301,20 @@ def _may_lag(gate):
     return int(gate[1]) <= _this_run()
 
 
-def _refuse_held(sha):
+def _refuse_held(sha, seen=None):
     """Exit `HELD` when the newest gate on `sha` is a hold (`is_hold`), reading again up to
     `HOLD_REREADS` times while that hold may lag this run's own write (`_may_lag`).
 
     A re-read showing a gate that is no hold clears the hold only when its status id is higher
     than that of every hold read so far: any other is a stale read under a hold. A re-read
     showing a hold that cannot lag refuses at once. Accepted cost: a hold an apply run
-    refreshes over waits `HOLD_REREADS * HOLD_REREAD_WAIT` seconds before it refuses."""
+    refreshes over waits `HOLD_REREADS * HOLD_REREAD_WAIT` seconds before it refuses.
+
+    `seen` is a gate the caller read before: when it is a hold, it stands over a first read
+    that shows no status with a higher id."""
     newest = newest_gate(sha)
+    if seen and is_hold(seen) and not (newest and newest[2] > seen[2]):
+        newest = seen
     hold = newest if newest and is_hold(newest) else None
     highest = hold[2] if hold else 0
     for _ in range(HOLD_REREADS):
@@ -307,9 +343,9 @@ def post(sha, state, description, before_retry=None):
 
     Known ceilings: a retry re-posts over a hold its `before_retry` does not see, as a first POST
     already can over one written just before it (`gate-hold` writes outside the gate group). The
-    `post` command re-runs `refuse-newer` and `refresh` its own hold check; `hold` re-checks
-    nothing, nor do `publishing` and `end`. `hold`, `publishing` and `end` write a hold, so their
-    re-posts green nothing.
+    `post` command re-runs `refuse-newer`, `refresh` and `settle` their own hold check; `hold`
+    re-checks nothing, nor do `publishing` and `end`. `hold`, `publishing` and `end` write a hold,
+    so their re-posts green nothing.
 
     Newlines in `description` become spaces: a status description is one line, and `is_transient`
     reads every line after the argv as gh's stderr."""
@@ -329,6 +365,20 @@ def post(sha, state, description, before_retry=None):
     write_retried(lambda: _run(args), before_retry=before_retry)
 
 
+def _applies_done(sha):
+    """Whether every App-authored apply check on `sha` is done; when not, one line says so."""
+    _require_slug()
+    lines, app_id = app_check_runs(_repo(), sha, run=run)
+    runs = ag.app_runs(lines, app_id)
+    if ag.verdict(runs) == "pending":
+        open_ = sorted(set(ag.latest_by_name(runs)) - ag.done_names(runs))
+        print(
+            f"apply checks on {sha} are not all done ({len(open_)} open); the gate is left as it is"
+        )
+        return False
+    return True
+
+
 def refresh(sha):
     """Green the gate when every App-authored apply check on `sha` is done and no hold
     (`is_hold`) stands: an absent gate or a final `pending` one greens.
@@ -345,21 +395,146 @@ def refresh(sha):
     moving listing, or a row it cannot attribute or read) exits 1 and writes nothing, since a
     listing that omits an open apply check reads done; so does a `SHIPMATE_APP_ID` that is not
     a decimal id, before any call."""
-    _require_slug()
-    lines, app_id = app_check_runs(_repo(), sha, run=run)
-    runs = ag.app_runs(lines, app_id)
-    if ag.verdict(runs) == "pending":
-        open_ = sorted(set(ag.latest_by_name(runs)) - ag.done_names(runs))
-        print(
-            f"apply checks on {sha} are not all done ({len(open_)} open); the gate is left as it is"
-        )
+    if not _applies_done(sha):
         return
     _refuse_held(sha)
-    post(
-        sha,
-        "success",
-        "all applies complete, nothing left to apply",
-        before_retry=lambda: _refuse_held(sha),
+    post(sha, "success", ALL_APPLIED, before_retry=lambda: _refuse_held(sha))
+
+
+def _listed_plans(sha, pr):
+    """`(rows, unread)`: every readable row any read of one look showed, of the live
+    `shipmate plan` runs of `pr` and of the automatic plan runs of `sha`, and the name of each
+    list that is incomplete or holds a row without an int id or a str status. A row a later read
+    omits stays: a run that changes status between two listings can be missed."""
+    commanded, whole = live_plan_runs(_repo(), pr, run, counted=True)
+    for _ in range(LOOK_REREADS):
+        if whole or _past_deadline(LOOK_REREAD_WAIT):
+            break
+        sleep(LOOK_REREAD_WAIT)
+        more, whole = live_plan_runs(_repo(), pr, run, counted=True)
+        commanded += more
+    automatic = []
+    query = f"event=pull_request_target&head_sha={sha}"
+    listed = _pages(
+        f"repos/{_repo()}/actions/workflows/{SHIPMATE_WORKFLOW}/runs?{query}",
+        "workflow_runs",
+        run,
+        counted=True,
+        rereads=LOOK_REREADS,
+        seen=automatic,
+    )
+    rows, unread = [], []
+    for name, found, complete in (
+        ("the automatic plan runs of the commit", automatic, listed is not None),
+        (f"the `shipmate plan` runs of pull request #{pr}", commanded, whole),
+    ):
+        good = [r for r in found if _listed_run(r, "status")]
+        rows += good
+        if not complete or len(good) < len(found):
+            unread.append(name)
+    return rows, unread
+
+
+def _attempt_rank(row):
+    """`row`'s run attempt; one that is no int ranks above every int, as it passes no `_at`."""
+    attempt = row.get("run_attempt")
+    return attempt if type(attempt) is int else math.inf
+
+
+def _at(jobs, names, attempt):
+    """Whether `attempt` and the run attempt of each `shipmate / plan / <name>` job are one int;
+    `True`, which equals 1, is none."""
+    wanted = {ag.CALLER_PREFIX + name for name in names}
+    carried = [j.get("run_attempt") for j in jobs if j["name"] in wanted]
+    return all(type(a) is int and a == attempt for a in [attempt, *carried])
+
+
+def _verdict(run_id, attempt):
+    """`live` unless the jobs of run `run_id`, listed at run attempt `attempt`, show that it
+    plans nothing or has published. A publishing job needs no time stamp: it shares the queue of
+    this command's job, so it ended before this command started."""
+    jobs = listed_jobs(_repo(), run_id, run, counted=True)
+    if jobs is None:
+        return "live"
+    if ag.plan_routed(jobs, live=True) is False:
+        return "title edit or closed event"
+    try:
+        if ag.deferred(jobs) and _at(jobs, ("defer", "detect"), attempt):
+            return "deferred"
+    except ValueError:
+        return "live"
+    name, _, _ = _published_by(jobs)
+    if name and _at(jobs, ("summary", name), attempt):
+        return f"published by {name}"
+    return "live"
+
+
+def _live_plan(sha, pr):
+    """The highest id of a live plan run of `sha` or `pr`, else the lists that could not be read
+    (`_listed_plans`), empty when there is none. One stderr line names each run judged."""
+    start = clock()
+    with gh_deadline(LOOK_DEADLINE):
+        rows, unread = _listed_plans(sha, pr)
+        newest = {r["id"]: r for r in sorted(rows, key=_attempt_rank)}
+        judged = {
+            i: _verdict(i, newest[i].get("run_attempt"))
+            for i in sorted(newest)
+            if newest[i]["status"] != "completed"
+        }
+    shown = [f"run {i} attempt {newest[i].get('run_attempt')!r}: {v}" for i, v in judged.items()]
+    print(
+        f"looked for a live plan run for {clock() - start:.1f} s: {'; '.join(shown) or 'none'}",
+        file=sys.stderr,
+    )
+    return max((i for i, v in judged.items() if v == "live"), default=0) or unread
+
+
+def _green(sha, look, refuse):
+    """Write `success`, `look` and then `refuse` before each retry. Returns what `look` found, in
+    place of the write, or None once `success` is written."""
+    found = None
+
+    def before_retry():
+        nonlocal found
+        # Kept: `refuse` can fail after a look that found a plan, and its failure be retried.
+        found = found or look()
+        refuse()
+        if found:
+            # Not a `SystemExit`, which `retried` could read as transient and retry.
+            raise StopIteration
+
+    try:
+        post(sha, "success", ALL_APPLIED, before_retry=before_retry)
+    except StopIteration:
+        return found
+    return None
+
+
+def _settle(sha, pr):
+    """`refresh`, but `pending` while a plan run is live or the run lists cannot be read
+    (`_live_plan`). No look over a green gate: every writer of a `pending` that is no hold shares
+    the queue of this command's job, so that read is no stale green over one. `_refuse_held` is
+    the last read before each write: `gate-hold` writes outside that queue."""
+    if not _applies_done(sha):
+        return
+    first = newest_gate(sha)
+    refuse = functools.partial(_refuse_held, sha, first)
+    green = first is not None and first[0] == "success"
+    look = (lambda: None) if green else functools.partial(_live_plan, sha, pr)
+    found = look()
+    refuse()
+    found = found or _green(sha, look, refuse)
+    if not found:
+        return
+    if isinstance(found, int):
+        text = PLAN_LIVE.format(run=found)
+        post(sha, "pending", text, before_retry=refuse)
+        print(f"::notice::{text}", file=sys.stderr)
+        return
+    post(sha, "pending", PLANS_UNREAD, before_retry=refuse)
+    raise SystemExit(
+        f"::error::could not read {' and '.join(found)}; the gate of {sha} is pending. Comment "
+        "shipmate plan"
     )
 
 
@@ -575,22 +750,31 @@ def _published_gate(sha):
         raise SystemExit(f"a statuses row of {sha} has no {exc}") from None
 
 
-def _publisher(run_id, jobs):
-    """The job of successful run `run_id` that published: its one `shipmate / plan / summary` when
-    that ended `success`, or, beside a `skipped` one, its one `shipmate / plan / publish` that did.
-    Any other shape, or a chosen job without a readable `completed_at`, exits 1. `summary` is read
-    first: a `publish` that stopped early also ends `success`, and `summary` then published."""
+def _published_by(jobs):
+    """`(name, found, shape)`: which of `jobs` published, `summary` when the one
+    `shipmate / plan / summary` ended `success`, `publish` when that one is `skipped` beside one
+    `shipmate / plan / publish` that did, else None; the jobs of each name, and their statuses and
+    conclusions. `summary` is read first: a `publish` that stopped early also ends `success`, and
+    `summary` then published."""
     found = {
         name: [j for j in jobs if j.get("name") == ag.CALLER_PREFIX + name]
         for name in ("summary", "publish")
     }
     shape = {n: [(j.get("status"), j.get("conclusion")) for j in js] for n, js in found.items()}
     good = [("completed", "success")]
+    name = None
     if shape["summary"] == good:
         name = "summary"
     elif shape["summary"] == [("completed", "skipped")] and shape["publish"] == good:
         name = "publish"
-    else:
+    return name, found, shape
+
+
+def _publisher(run_id, jobs):
+    """The job of successful run `run_id` that published (`_published_by`). Any other shape, or a
+    chosen job without a readable `completed_at`, exits 1."""
+    name, found, shape = _published_by(jobs)
+    if name is None:
         raise SystemExit(
             one_line(
                 f"autoplan run {run_id} succeeded with summary jobs {shape['summary']} and "
@@ -738,6 +922,7 @@ _COMMANDS = {
     "publishing": (0, lambda sha: post(sha, "pending", PUBLISH_HOLD.format(run=_this_run()))),
     "end": (1, _end),
     "refresh": (0, refresh),
+    "settle": (1, _settle),
 }
 
 
@@ -757,7 +942,7 @@ def main(argv):
         "head SHA",
         annotate=cmd not in ("checks", "app-checks", "moved", "replan", "published"),
     )
-    if cmd in ("moved", "replan", "published") and not is_pr_number(args[1]):
+    if cmd in ("moved", "replan", "published", "settle") and not is_pr_number(args[1]):
         raise SystemExit(f"::error::<pr> must be a pull request number (got: {args[1]!r})")
     handler(*args)
 
