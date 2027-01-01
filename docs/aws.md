@@ -267,7 +267,7 @@ engine job but seventeen:
 - `plan.yml`: `detect`, `plan`, `publish` and `summary`.
 - `drift.yml`: `detect`, `drift` and `report`.
 - `apply-run.yml`: `review`, `detect`, each apply cell's `apply` and
-  `save` jobs in `cell.yml`, `lock`, every stage's `entry` in `stage.yml`, and `summary`.
+  `save` jobs in `cell.yml`, `lock`, every stage's `entry` or `entry-beside` in `stage.yml`, and `summary`.
 - `post-merge.yml`: `detect`, `warm` and `replan`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.
@@ -287,11 +287,13 @@ the drifted environments and the open drift pull requests, that of
 `lock` with the cells the apply runs, that of `release` with the cells the
 pull request holds locked, and that of `replan` with the open pull requests.
 
-Every `entry` in `stage.yml` runs neither tool and takes the `runs_on` runner too: it sits on
+Every `entry` in `stage.yml`, and `entry-beside`, which replaces it when the stage's cells
+start early (`CONTRACT.md` §Fan-out, Early cells), runs neither tool and takes the `runs_on` runner too: it sits on
 the critical path between one stage and the next, where the `ubuntu-slim` image's pickup and run
 time varied from 11 to 67 s per `entry`, and the work of an `entry` that acquires the locks grows
 with the cells the apply runs. On a private repository, each stage's `entry` therefore bills at
-the `runs_on` runner's rate instead of `ubuntu-slim`'s.
+the `runs_on` runner's rate instead of `ubuntu-slim`'s. A cell that starts early also bills while it
+waits for its stage's release, at most 10 minutes.
 
 `review` and `summary` in `apply-run.yml` run neither tool and take the `runs_on` runner too: both
 are on the apply's critical path, and the `ubuntu-slim` image's start time varies. On a private

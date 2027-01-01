@@ -1,5 +1,5 @@
 name: shipmate apply-snapshot
-description: Map every cell of the given stages to its pre-existing App-authored apply-check ids, before any of them applies, and slice that map per stage. Lists check-runs with GITHUB_TOKEN's checks:read; mints an App token only to prove the key authenticates before any of them applies.
+description: Map every cell of the given stages to its pre-existing App-authored apply-check ids and slice that map per stage. Lists check-runs with GITHUB_TOKEN's checks:read; mints an App token only to prove the key authenticates, and none in mode `applied`.
 inputs:
   head-sha:
     description: PR head SHA carrying the pending apply checks.
@@ -11,19 +11,23 @@ inputs:
     description: shipmate App id (repo/org variable); only checks authored by this App count.
     required: true
   private-key:
-    description: shipmate App private key (from the shipmate-engine environment secret).
-    required: true
+    description: shipmate App private key (from the shipmate-engine environment secret). Not used in mode `applied`.
+    required: false
   key:
     description: One stage key of `waves-json` to snapshot alone; empty snapshots every stage. A key the map lacks refuses.
     required: false
     default: ""
   stage:
-    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job).
+    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job, a cell's `save`).
     required: false
     default: ""
+  mode:
+    description: "`before`: the cells have not applied. `applied`: they have, in this run; the App key is neither checked nor used. `recover`: some may have; a cell whose check of this plan is `completed` with `success` is kept instead of refused. Any other value refuses."
+    required: false
+    default: before
 outputs:
   by_wave:
-    description: JSON object mapping each stage key snapshotted to the pre-existing apply-check ids of that stage's cells; `{}` for an empty stage. Over 120,000 UTF-8 bytes the step refuses and writes none.
+    description: JSON object mapping each stage key snapshotted to the pre-existing apply-check ids of that stage's cells; `{}` for an empty stage. Over 120,000 UTF-8 bytes the step refuses and writes none. With `recover`, a completed cell maps to the ids of its older open duplicates, or to `[]`.
     value: ${{ steps.snap.outputs.by_wave }}
   refusal:
     description: The first error of the `::error::` message that failed the step, without the prefix, its lines joined into one; empty when the step raised none. Set although the step fails. Branch-controlled text (it can name a stack path), so a reader passes it through `env:`.
@@ -32,6 +36,7 @@ runs:
   using: composite
   steps:
     - name: Verify the App key arrived
+      if: ${{ inputs.mode != 'applied' }}
       uses: $/actions/verify-app-key
       with:
         app-id: ${{ inputs.app-id }}
@@ -45,6 +50,7 @@ runs:
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
         SHIPMATE_STAGE: ${{ inputs.stage }}
+        SHIPMATE_SNAPSHOT_MODE: ${{ inputs.mode }}
       run: |
         set -euo pipefail
         if ! python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" app-checks "$HEAD_SHA" \
@@ -57,9 +63,11 @@ runs:
         python3 "$GITHUB_ACTION_PATH/../../scripts/apply-snapshot" < "$RUNNER_TEMP/checks.jsonl"
 
     # An authenticated preflight whose token no step uses: a present but revoked or wrong key
-    # fails the calling job here, before any check is flipped or written.
+    # fails the calling job here, before any check is flipped or written. After an apply there is
+    # nothing left to stop.
     - name: Mint App installation token
       id: token
+      if: ${{ inputs.mode != 'applied' }}
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ inputs.app-id }}

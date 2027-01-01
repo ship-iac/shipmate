@@ -1,0 +1,27 @@
+name: shipmate apply-early
+description: Decide whether an apply run's cells may start beside their stage's `entry` job (scripts/apply-early). Writes nothing on GitHub. Never fails its caller; any doubt leaves `early` empty. Holds no App key; GITHUB_TOKEN reads the environments and their rules with actions:read.
+inputs:
+  lanes:
+    description: detect's `lanes`, a JSON list with each lane's stage cell counts.
+    required: true
+  projections:
+    description: detect's `projections`, a JSON list with one stage map, as a JSON string, per level.
+    required: true
+outputs:
+  early:
+    description: "`true` when the cells may start early, else empty."
+    value: ${{ steps.early.outputs.early }}
+runs:
+  using: composite
+  steps:
+    - name: Decide whether the cells may start early
+      id: early
+      # All levels together can pass the 128 KiB Linux allows one environment string, which fails
+      # the step before the script runs.
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SHIPMATE_LANES: ${{ inputs.lanes }}
+        SHIPMATE_PROJECTIONS: ${{ inputs.projections }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/apply-early"

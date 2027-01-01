@@ -5,7 +5,8 @@ cache or hold the App key, or the job that confirms the state run pull-request c
 (b) skips `save` after an `apply` that may have changed the state; (c) feeds `save` another
 value than the `apply` job's state output or job id; (d) lets the stage pass the cell another
 row's environment or stack, which the concurrency group and the steps read, or another value
-than the unparsed `by_wave`, or runs the cells after a refused or cancelled `entry`; (e) lets
+than the unparsed `by_wave`, or runs the cells after a refused or cancelled `entry`, or an early
+cell's checkout before its stage is released; (e) lets
 `save` write the check before its state step succeeded, or after an `apply` that did not
 succeed; (f) lets `save` post a result comment on a re-run attempt, before its check write
 succeeded, or outside `strict` mode, or lets `posted` read anything but that
@@ -20,6 +21,7 @@ import re
 
 import pytest
 from _loader import evaluate, load_script, local_action, workflow_jobs, workflow_yaml
+from _shipmate import selected_stage
 
 ag = load_script("apply-gate")
 
@@ -37,6 +39,7 @@ CELL_WITH = {
     # Unparsed: an expression lookup ignores case, so `save` matches the check name exactly.
     "by_wave": "${{ needs.entry.outputs.by_wave }}",
     "reply": "${{ inputs.reply }}",
+    "early": "${{ inputs.early }}",
 }
 #: The App key passes through: with an empty literal, `save` did not receive shipmate-engine's key
 #: (sample run 45911273841).
@@ -46,10 +49,14 @@ CELL_SECRETS = {
     "SHIPMATE_APP_PRIVATE_KEY": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
 }
 #: `stage.yml`'s whole `cell` job. A calling job takes no `runs-on`, `environment`, `concurrency`
-#: or `cache-mode`. The cells run only once `entry` released the stage.
+#: or `cache-mode`. The cells run once `entry` released the stage, or,
+#: with `early`, at once: `entry` is skipped then, and each cell waits for `entry-beside` itself.
 CELL_JOB = {
     "needs": ["entry"],
-    "if": "${{ !cancelled() && needs.entry.result == 'success' }}",
+    "if": (
+        "${{ !cancelled() && (needs.entry.result == 'success' || "
+        "inputs.early && needs.entry.result == 'skipped') }}"
+    ),
     "uses": "./.github/workflows/cell.yml",
     "permissions": {
         "contents": "read",
@@ -87,7 +94,7 @@ SAVE = {
     "if": "${{ always() }}",
     "runs-on": "${{ inputs.runs_on }}",
     "cache-mode": "read",
-    "permissions": {"actions": "read"},
+    "permissions": {"actions": "read", "checks": "read"},
     "environment": {"name": "shipmate-engine", "deployment": False},
     "outputs": {
         "posted": "${{ steps.reply.outputs.posted }}",
@@ -105,12 +112,29 @@ SAVE = {
             },
         },
         {
+            "name": "Read this cell's check ids",
+            "id": "snap",
+            "if": "${{ inputs.early && needs.apply.result == 'success' }}",
+            "uses": local_action("apply-snapshot"),
+            "with": {
+                "mode": "applied",
+                "head-sha": "${{ inputs.head_sha }}",
+                "waves-json": (
+                    '${{ format(\'{{"cell":[{{"stack":{0},"environment":{1},"plan_run_id":{2},'
+                    '"plan_sha256":{3}}}]}}\', toJSON(inputs.stack), toJSON(inputs.environment), '
+                    "toJSON(fromJSON(inputs.cell).plan_run_id), "
+                    "toJSON(fromJSON(inputs.cell).plan_sha256)) }}"
+                ),
+                "app-id": "${{ vars.SHIPMATE_APP_ID }}",
+            },
+        },
+        {
             "name": "Complete this cell's apply check",
             "id": "complete",
             "if": "${{ needs.apply.result == 'success' }}",
             "uses": local_action("cell-complete"),
             "with": {
-                "by-wave": "${{ inputs.by_wave }}",
+                "by-wave": "${{ steps.snap.outputs.by_wave || inputs.by_wave }}",
                 "stack": "${{ inputs.stack }}",
                 "environment": "${{ inputs.environment }}",
                 "apply-job-id": "${{ needs.apply.outputs.job_id }}",
@@ -182,27 +206,72 @@ REFUSE_KEY = {
         "fi\n"
     ),
 }
-#: `apply`'s steps in order, by name or action.
+#: `apply`'s step that holds an early cell until its stage is released, whole.
+WAIT = {
+    "name": "Wait for the stage's release",
+    "if": "${{ inputs.early }}",
+    "uses": local_action("await-release"),
+    "with": {
+        "job-id": "${{ job.check_run_id }}",
+        "environment": "${{ inputs.environment }}",
+        "stack": "${{ inputs.stack }}",
+    },
+}
+#: `apply`'s steps in order, by name or action, each with its `if:`.
 APPLY_ORDER = [
-    "Refuse an apply job that holds the App key",
-    "Pre-apply check",
-    "actions/checkout",
-    local_action("setup"),
-    "Configure cloud credentials",
-    "Apply the cell",
+    ("Refuse an apply job that holds the App key", None),
+    (local_action("setup"), "${{ inputs.early }}"),
+    ("Wait for the stage's release", "${{ inputs.early }}"),
+    ("Pre-apply check", None),
+    ("actions/checkout", None),
+    (local_action("setup"), "${{ !inputs.early }}"),
+    ("Configure cloud credentials", None),
+    (
+        "Apply the cell",
+        "${{ !cancelled() && (success() || steps.pre-apply.outcome == 'failure') }}",
+    ),
 ]
 
 
 def test_the_stage_calls_the_cell_with_one_block():
-    """The cells wait for `entry`, or the pre-flight refuses a stage whose cells are already
-    applying.
+    """The cells wait for `entry`, or, with `early`, for `entry-beside`'s release step.
 
     Mutations: `needs: []`; `stack: ${{ matrix.environment }}`; add `cache-mode: read` to `cell`;
     `by_wave: ${{ toJSON(fromJSON(needs.entry.outputs.by_wave)) }}` (re-serializing merges names
     differing only in case); drop `by_wave`; the empty literal `""` for the App key, which left
     `save` without the key in sample run 45911273841; drop `!cancelled() &&` from `if:`; restore
-    `|| needs.entry.result == 'skipped' && inputs.by_wave != ''` in it; drop `reply`."""
+    `|| needs.entry.result == 'skipped' && inputs.by_wave != ''` in it; drop `reply`; drop
+    `early`; add `entry-beside` to `needs`."""
     assert workflow_jobs("stage.yml")["cell"] == CELL_JOB
+
+
+@pytest.mark.parametrize(
+    ("early", "entry", "cancelled", "starts"),
+    [
+        (False, "success", False, True),
+        (False, "skipped", False, False),
+        (False, "failure", False, False),
+        (False, "cancelled", False, False),
+        (True, "skipped", False, True),
+        (True, "skipped", True, False),
+        (True, "failure", False, False),
+        (False, "success", True, False),
+    ],
+)
+def test_a_cell_starts_after_a_skipped_entry_only_with_early(early, entry, cancelled, starts):
+    """Mutations: drop `inputs.early &&` from `if:`; accept any result; drop `!cancelled() &&`."""
+    ctx = {"inputs.early": early, "needs.entry.result": entry, "cancelled()": cancelled}
+    assert evaluate(workflow_jobs("stage.yml")["cell"]["if"], ctx) is starts
+
+
+def test_the_cell_takes_early_and_needs_no_by_wave():
+    """Mutations: default `early` to `true`, and a caller that passes none waits for a job that
+    does not run; make `by_wave` required."""
+    inputs = workflow_yaml("cell.yml")["on"]["workflow_call"]["inputs"]
+    assert (inputs["early"], inputs["by_wave"]) == (
+        {"required": False, "type": "boolean", "default": False},
+        {"required": False, "type": "string", "default": ""},
+    )
 
 
 def test_the_save_job_is_whole():
@@ -216,8 +285,38 @@ def test_the_save_job_is_whole():
     `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`. A failed
     check write is flagged, never swallowed: add `continue-on-error: true` to the write (a refused
     decision greens `save` without the flag) or to the state step (an unconfirmed state must fail
-    `save`); read `unwritten` from `steps.complete.outcome`."""
+    `save`); read `unwritten` from `steps.complete.outcome`. An early cell's check
+    ids are read after the state is confirmed and with no key: move the `snap` step first; drop its
+    `if:`; drop `mode`, or pass `recover`; add `continue-on-error: true` to it; drop
+    `steps.snap.outputs.by_wave ||` from the write; drop `checks: read`."""
     assert workflow_jobs("cell.yml")["save"] == SAVE
+
+
+@pytest.mark.parametrize(
+    "stack", ["stacks/a", 'a"b', "a{0}}b{", "a\\b"], ids=["plain", "quote", "braces", "backslash"]
+)
+def test_save_snapshots_its_own_cell(stack):
+    """The `snap` step's input, evaluated, then through the snapshot to the ids the check write
+    reads. Mutations: write `"{0}"` with `inputs.stack` for its `toJSON` (`quote`, `backslash`);
+    swap `plan_run_id` and `plan_sha256`."""
+    record = {"plan_run_id": "7", "plan_sha256": "d" * 64}
+    (step,) = [s for s in workflow_jobs("cell.yml")["save"]["steps"] if s.get("id") == "snap"]
+    text = evaluate(
+        step["with"]["waves-json"],
+        {
+            "inputs.stack": stack,
+            "inputs.environment": "dev",
+            "inputs.cell": json.dumps({"stack": stack, "tf_vars": {"x": "y"}, **record}),
+        },
+    )
+    waves = selected_stage(text, "", "")
+    assert waves == {"cell": [{"stack": stack, "environment": "dev", **record}]}
+    name = ag.check_name(stack, "dev")
+    body = json.dumps({"plan_run": "7", "plan_sha256": "d" * 64, "pr": "5"})
+    run = {"name": name, "id": 3, "app": {"id": 1}, "external_id": body, "status": "in_progress"}
+    snap = load_script("apply-snapshot")
+    by_wave = json.dumps(snap.by_wave(waves, snap.snapshot(waves, [run], "1", "applied")))
+    assert load_script("apply-complete")._cell_ids(by_wave, name) == [3]
 
 
 def test_the_cell_outputs_the_posted_and_unwritten_flags_of_save():
@@ -235,17 +334,36 @@ def test_the_state_steps_name_is_the_one_apply_gate_reads():
 
 
 def test_the_apply_job_refuses_the_app_key_first():
-    """Mutations: move the refusal after `Pre-apply check`; drop `exit 1`; `-z` for `-n`; add
-    `continue-on-error: true` to it."""
+    """Only the tools and the wait may come between the refusal and the pre-apply check. Mutations:
+    move the refusal after `Pre-apply check`; drop `exit 1`; `-z` for `-n`; add
+    `continue-on-error: true` to it; move the wait behind the checkout; move
+    `Configure cloud credentials` before the wait; drop either `setup`'s `if:`."""
     steps = workflow_jobs("cell.yml")["apply"]["steps"]
-    order = [s.get("name") or s["uses"].split("@")[0] for s in steps]
+    order = [(s.get("name") or s["uses"].split("@")[0], s.get("if")) for s in steps]
     assert (steps[0], order) == (REFUSE_KEY, APPLY_ORDER)
 
 
-def test_a_refused_key_skips_the_apply_step():
+def test_an_early_cell_waits_with_this_step():
+    """Mutations: another action under the name; pass `github.run_id` as `job-id`; swap
+    `environment` and `stack`."""
+    (wait,) = [
+        s for s in workflow_jobs("cell.yml")["apply"]["steps"] if s.get("name") == WAIT["name"]
+    ]
+    assert wait == WAIT
+
+
+def test_no_apply_step_continues_on_error():
+    """A failed wait, or any other failed step, must stop the job. Mutation:
+    `continue-on-error: true` on the wait."""
+    job = workflow_jobs("cell.yml")["apply"]
+    assert [s for s in [job, *job["steps"]] if "continue-on-error" in s] == []
+
+
+def test_a_refused_key_or_a_failed_wait_skips_the_apply_step():
     """`Pre-apply check` has no `if:`, so GitHub's implicit `success()` skips it after the
-    refusal fails, and `Apply the cell` does not run. Mutations: add `if: ${{ always() }}` to
-    `Pre-apply check`; `== 'skipped'` for `== 'failure'` in the apply step's `if:`."""
+    refusal or the wait fails, and `Apply the cell` does not run. Mutations: add
+    `if: ${{ always() }}` to `Pre-apply check`; `== 'skipped'` for `== 'failure'` in the apply
+    step's `if:`."""
     steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["apply"]["steps"]}
     assert "if" not in steps["Pre-apply check"]
     py = (
@@ -390,5 +508,12 @@ def test_a_lost_flag_leaves_the_cells_check_open_to_the_gates():
     (step,) = [
         s for s in workflow_jobs("stage.yml")["complete"]["steps"] if "repair" in s.get("with", {})
     ]
-    repair = evaluate(step["with"]["repair"], {"needs.cell.outputs.unwritten": ""})
+    ctx = {
+        "needs.cell.outputs.unwritten": "",
+        "needs.entry.result": "success",
+        "needs.entry.outputs.phase": "releasing",
+        "needs.entry-beside.result": "skipped",
+        "needs.entry-beside.outputs.phase": "",
+    }
+    repair = evaluate(step["with"]["repair"], ctx)
     assert (repair, ag.done_names([_FLAG_LOST_CHECK])) == (False, set())

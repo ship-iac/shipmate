@@ -72,6 +72,10 @@ SETUP_STEP = "Set up job"
 STATE_STEP = "Confirm the cell's state"
 #: The title of an apply check held `in_progress` because its cell's state is not confirmed.
 HELD_TITLE = "State not confirmed"
+#: `stage.yml`'s job that releases a stage while its cells wait, and that job's step whose
+#: `success` ends the wait of `wait-release`.
+BESIDE_JOB = "entry-beside"
+RELEASE_STEP = "Release the stage"
 
 
 def check_name(stack, env):

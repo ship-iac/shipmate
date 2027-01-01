@@ -9,9 +9,10 @@ grow with the cell count and an `ubuntu-slim` job stops at 15 minutes; `post-mer
 takes it for the same reason, its calls growing with the open pull requests. `apply-run.yml`'s
 `review` and `summary` run neither and take it because both sit on the apply's critical path and the
 slim image's start time varies. `stage.yml`'s `entry`
-runs neither and takes it on every stage, because it sits on the stage-to-stage critical path, where
-the slim image's pickup and run time varied, and an acquiring `entry`'s calls grow with the cell
-count. The other control jobs take the 1-CPU `ubuntu-slim` image. `post-merge.yml`'s `warm` saves
+and its twin `entry-beside` run neither and take it on every stage, because they sit on the
+stage-to-stage critical path, where the slim image's pickup and run time varied, and an
+acquiring `entry`'s calls grow with the cell count. The other control jobs take the 1-CPU
+`ubuntu-slim` image. `post-merge.yml`'s `warm` saves
 the provider and OpenTofu cache entries the cells restore, whose keys carry the runner's OS and
 architecture, so it takes the cells' runner.
 `apply.yml`'s `run`, `apply-run.yml`'s `waves`, `waves.yml`'s `lane`, `lane.yml`'s `stage` and
@@ -36,6 +37,7 @@ INPUT = "${{ inputs.runs_on }}"
 
 EXPECTED = {
     ("stage.yml", "entry"): INPUT,
+    ("stage.yml", "entry-beside"): INPUT,
     ("stage.yml", "complete"): SLIM,
     ("cell.yml", "apply"): INPUT,
     ("cell.yml", "save"): INPUT,

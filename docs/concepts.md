@@ -309,6 +309,7 @@ including why every `entry.yml` job but `comment`, `release` and `post-merge` gr
 | Cell | One stack in one environment: the unit that is planned, checked, applied and locked |
 | Cell lock | A git ref, taken before an apply, that keeps a cell for one pull request until it merges or closes. A cell left unapplied by a merge stays locked |
 | Drift pull request | A pull request that changes no file and lists one environment's drifted cells. An apply on it restores what the default branch says |
+| Early cell | An apply cell whose job starts beside its stage's `entry` job, installs its tools and waits for the stage's release. It shortens each stage; [`CONTRACT.md`](../CONTRACT.md) §Fan-out says which runs have them |
 | Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, the GitHub Environments named after it, and an entry in the configuration file, which `tf_vars` requires |
 | Env-level | An environment's place in the order `needs` gives |
 | Gate | The `shipmate / gate` commit status, the one check to require |

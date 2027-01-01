@@ -172,6 +172,7 @@ jobs:
       empty: ${{ steps.d.outputs.empty }}
       lock_in_entry: ${{ steps.d.outputs.lock_in_entry }}
       one_cell: ${{ steps.d.outputs.one_cell }}
+      early: ${{ steps.early.outputs.early }}
       head_sha: ${{ steps.d.outputs.head_sha }}
       provenance_run: ${{ steps.d.outputs.provenance_run }}
       base_sha: ${{ steps.d.outputs.base_sha }}
@@ -222,6 +223,17 @@ jobs:
           review-decision: ${{ steps.pr.outputs.decision }}
           github-vars: ${{ toJSON(vars) }}
           report-path: ${{ steps.report.outputs.path }}
+      # Only on GitHub's own runners, whose names plan.yml's `publish` lists too: in a small
+      # self-hosted pool a waiting cell could hold the runner its `entry-beside` needs. Nothing
+      # depends on this step: without `early` the cells start after `entry`.
+      - id: early
+        if: ${{ steps.d.outputs.empty == 'false' && runner.environment == 'github-hosted' && contains(fromJSON('["ubuntu-latest", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-26.04", "ubuntu-26.04-arm"]'), inputs.runs_on) }}
+        uses: $/actions/apply-early
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          lanes: ${{ steps.d.outputs.lanes }}
+          projections: ${{ steps.d.outputs.projections }}
       - name: Upload the apply report
         # Reviewer-facing only (continue-on-error): the apply result comment is its one reader,
         # and it renders a missing report as a red line, never a green verdict. Runs after a
@@ -317,6 +329,7 @@ jobs:
       # A one-cell run's cell posts the result comment from `save`. An unwritten `cells` reads
       # `[]`, which parses and which `save`'s strict check refuses.
       reply: ${{ needs.detect.outputs.one_cell == 'true' && format('{{"environment":{0},"cells":{1},"report":{2},"auto":{3}}}', toJSON(inputs.environment), needs.detect.outputs.cells || '[]', toJSON(needs.detect.outputs.report_artifact), toJSON(inputs.auto)) || '' }}
+      early: ${{ needs.detect.outputs.early == 'true' }}
     # Named, never `inherit`: `inherit` is evaluated against the consumer's run, so a cross-org
     # consumer's `complete` jobs and cells' `save` jobs would hold no key, its applies would
     # execute, and their apply checks would strand pending forever.

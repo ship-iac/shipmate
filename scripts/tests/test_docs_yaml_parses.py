@@ -420,5 +420,5 @@ def test_each_page_holds_its_fences():
         ("docs/setup-reference.md", "yaml"): 2,
         ("docs/troubleshooting.md", "bash"): 7,
         ("docs/troubleshooting.md", "hcl"): 2,
-        ("docs/troubleshooting.md", "text"): 12,
+        ("docs/troubleshooting.md", "text"): 13,
     }, f"fence labels per page changed: {sorted(found.items())}"

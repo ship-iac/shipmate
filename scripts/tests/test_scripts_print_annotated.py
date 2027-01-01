@@ -18,6 +18,7 @@ SCRIPTS_EXPECTED = [
     "apply-comment",
     "apply-complete",
     "apply-detect",
+    "apply-early",
     "apply-end",
     "apply-gate",
     "apply-queue",
@@ -74,6 +75,7 @@ SCRIPTS_EXPECTED = [
     "upsert-comment",
     "verify-environments",
     "wait-cells",
+    "wait-release",
     "waves",
 ]
 

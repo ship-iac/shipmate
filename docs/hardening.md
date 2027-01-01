@@ -1325,7 +1325,7 @@ can use to steer what is deleted, because the lock release reads the head SHA on
 merged path, which a maintainer controls; and it deletes only cell locks held
 by that pull request's number, which a fork never holds: `shipmate apply` refuses a head branch outside this
 repository (the same-repository apply requirement, `CONTRACT.md`
-§Comment-ops), so no `lock` job or acquiring `entry` ever runs for a fork. Its other
+§Comment-ops), so no `lock` job or acquiring `entry` or `entry-beside` ever runs for a fork. Its other
 step, which deletes a closed drift pull request's branch, runs only when the head
 repository's id is this repository's.
 
@@ -1415,6 +1415,16 @@ it: from its bound environment, or from a repository or organization secret,
 which every stage passes to the cell. A repository- or organization-scoped key
 therefore makes every `apply` refuse.
 
+On a run whose cells start early (`CONTRACT.md` §Fan-out, Early cells), the
+`apply` job starts before its stage is released: beside the environment pre-flight and the
+other checks of its stage, not after them. In the first stage of a run of one
+lane that includes the cell locks; a run of several lanes takes every lock before
+its first stage. The job holds `id-token: write` from its start. Until the
+release it refuses the App key, installs the tools and waits; it checks out
+nothing, requests no cloud credential and runs no pull-request code. A cell that
+is not released fails there. When `detect` finds required reviewers, a wait timer or a custom rule on an
+environment of the run, none of its cells starts early.
+
 The cell's `save` job, in the same `cell.yml` call, binds `shipmate-engine`
 and holds the App key to complete the cell's apply check and, on a one-cell
 run, post the apply result comment. It checks out nothing
@@ -1425,7 +1435,7 @@ On a reused self-hosted runner, whatever the `apply` job left on the machine
 runs beside the key.
 
 These jobs bind `shipmate-engine` too and hold the App key on the `runs_on` runner: `ops` in
-`comment-ops.yml`; `review`, `lock` and `summary` in `apply-run.yml`; every stage's `entry`;
+`comment-ops.yml`; `review`, `lock` and `summary` in `apply-run.yml`; every stage's `entry` or `entry-beside`;
 `publish` and `summary` in `plan.yml`; `release` in `release.yml`; `replan` in `post-merge.yml`; and `report` in
 `drift.yml`. None runs pull-request code. On a reused self-hosted runner, whatever an earlier
 `plan`, `apply` or `unlock` job left on the machine runs beside the key.
@@ -1444,7 +1454,7 @@ The pull-request condition is the review decision GitHub reports for the pull
 request. `scripts/authorize` reads it when `shipmate apply` is commented and
 refuses there any decision the list below does not admit; `apply-run.yml`'s
 `review` and `detect` jobs each read it again in the apply run, `scripts/apply-detect`
-decides on `detect`'s value, and the job that acquires the locks (`lock`, or a one-lane run's first stage `entry`) refuses unless the two agree. The decision admits an apply to an environment when it
+decides on `detect`'s value, and the job that acquires the locks (`lock`, or a one-lane run's first stage `entry` or `entry-beside`) refuses unless the two agree. The decision admits an apply to an environment when it
 is:
 
 - `APPROVED`. The engine checks no freshness of its own: whether a push after

@@ -12,10 +12,12 @@ from _loader import (
     ENGINE,
     ENGINE_ENVIRONMENT,
     SCRIPTS,
+    WORKFLOWS,
     _run_with_gh,
     action_steps,
     action_yaml,
     bash_only,
+    evaluate,
     fail_script,
     jsonl,
     load_script,
@@ -704,6 +706,32 @@ def test_the_error_line_is_sanitised(annotations, message, title):
     assert apply_complete.error_line(9, "acme/demo") == title
 
 
+RUNNER_LINE = "Process completed with exit code 1."
+
+
+@pytest.mark.parametrize(
+    ("messages", "title"),
+    [
+        (
+            [RUNNER_LINE, "the step 'Release the stage' ended with 'failure'"],
+            "Failed: the step 'Release the stage' ended with 'failure'",
+        ),
+        ([RUNNER_LINE], f"Failed: {RUNNER_LINE}"),
+        (
+            [f"tofu apply: {RUNNER_LINE} See the log", "later"],
+            f"Failed: tofu apply: {RUNNER_LINE} See the log",
+        ),
+        ([f"{RUNNER_LINE} See the log", "later"], f"Failed: {RUNNER_LINE} See the log"),
+    ],
+    ids=["runner-line-first", "runner-line-alone", "phrase-inside", "phrase-at-start"],
+)
+def test_the_runners_own_exit_line_gives_way_to_the_scripts_error(annotations, messages, title):
+    """GitHub lists the runner's exit line before the script's `::error::`. Mutations: take the
+    first failure annotation; skip by substring; match only the start; drop the fallback."""
+    annotations["value"] = [{"annotation_level": "failure", "message": m} for m in messages]
+    assert apply_complete.error_line(9, "acme/demo") == title
+
+
 def test_no_failure_annotation_titles_failed(annotations):
     """Mutation: take the first annotation of any level -> `Failed: deprecated`."""
     annotations["value"] = [{"annotation_level": "warning", "message": "deprecated"}]
@@ -1017,7 +1045,7 @@ class _JobsRun:
 
 
 def test_list_jobs_bounds_the_listing_per_page(monkeypatch, capsys):
-    """The listing takes `run`'s paginated bound, 78 pages at 10 s past the 120 s base: 900 s.
+    """The listing takes `run`'s paginated bound, 91 pages at 10 s past the 120 s base: 1,030 s.
     The stub tests below run in a subprocess and cannot see the timeout. Mutations: pass
     `timeout=220` (the double reads 220); bound `--paginate` by `_MAX_PAGES` in `gh_timeout` (it
     reads 220)."""
@@ -1028,7 +1056,7 @@ def test_list_jobs_bounds_the_listing_per_page(monkeypatch, capsys):
     apply_complete.list_jobs()
     argv = ["gh", *_LIST]
     assert double.calls == [(argv, None)]
-    assert _shipmate.gh_timeout(argv) == 900
+    assert _shipmate.gh_timeout(argv) == 1030
     assert capsys.readouterr().out == '{"id": 1}\n'
 
 
@@ -1037,7 +1065,7 @@ def test_list_jobs_exits_unresolved_on_a_timed_out_listing(monkeypatch, capsys):
     every failure in `list_jobs` (`if True:` for `if not is_transient(exc):`) -- exit 1."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "999")
-    cause = "gh did not answer within 900 s: gh api x"
+    cause = "gh did not answer within 1030 s: gh api x"
 
     def hang(args, **_):
         raise _shipmate.GhTimeout(cause)
@@ -1687,10 +1715,10 @@ def test_the_repair_input_has_no_default():
     empty and refuses. Mutation: add `default: "false"` -> the input differs."""
     assert action_yaml("apply-complete")["inputs"]["repair"] == {
         "description": (
-            "`true` when a cell's `save` could not write its check: write only the stage's checks "
-            "still `in_progress` under this run, continue past a failed write and fail at the "
-            "end. `false` writes as before. Any other value, empty included, refuses before any "
-            "read."
+            "`true` when a cell's `save` could not write its check, or when the stage's `entry` "
+            "job left no `phase` and did not end `failure`: write only the stage's checks still "
+            "`in_progress` under this run, continue past a failed write and fail at the end. "
+            "`false` writes as before. Any other value, empty included, refuses before any read."
         ),
         "required": True,
     }
@@ -1863,15 +1891,17 @@ _APP = {
 }
 
 #: `stage.yml`'s whole `complete` job, hand-written. It writes nothing after a refusal before the
-#: release (`phase` `refused`), and otherwise runs on any failure or cancel of `entry` or the cells,
-#: or when a cell's `save` could not write its check.
-#: A lost `entry` runner leaves no `by_wave`: it then re-snapshots this stage alone, counted.
+#: release (`phase` `refused`), and otherwise runs on any failure or cancel of either `entry` job or
+#: the cells, or when a cell's `save` could not write its check.
+#: A lost `entry` runner leaves no `by_wave`: it then re-snapshots this stage alone, counted, and
+#: accepts a cell whose `save` completed its check.
 STAGE_COMPLETE = {
-    "needs": ["entry", "cell"],
+    "needs": ["entry", "entry-beside", "cell"],
     "if": (
-        "${{ always() && needs.entry.outputs.phase != 'refused' && "
-        "!(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') && "
+        "${{ always() && (needs.entry.outputs.phase || needs.entry-beside.outputs.phase) "
+        "!= 'refused' && "
         "(cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || "
+        "needs.entry-beside.result == 'failure' || needs.entry-beside.result == 'cancelled' || "
         "needs.cell.result == 'failure' || needs.cell.result == 'cancelled' || "
         "needs.cell.outputs.unwritten == 'shipmate-check-write-failed') }}"
     ),
@@ -1881,24 +1911,34 @@ STAGE_COMPLETE = {
     "steps": [
         {
             "id": "resnap",
-            "if": "${{ needs.entry.outputs.by_wave == '' }}",
+            "if": (
+                "${{ (needs.entry.outputs.by_wave || needs.entry-beside.outputs.by_wave) == '' }}"
+            ),
             "uses": "$/actions/apply-snapshot",
             "with": {
                 "head-sha": "${{ inputs.head_sha }}",
                 "waves-json": "${{ inputs.level_projection }}",
                 "key": "${{ inputs.key }}",
                 "stage": "${{ inputs.key }}",
+                "mode": "recover",
                 **_APP,
             },
         },
         {
             "uses": "$/actions/apply-complete",
             "with": {
-                "by-wave": "${{ needs.entry.outputs.by_wave || steps.resnap.outputs.by_wave }}",
+                "by-wave": (
+                    "${{ needs.entry.outputs.by_wave || needs.entry-beside.outputs.by_wave || "
+                    "steps.resnap.outputs.by_wave }}"
+                ),
                 "wave-results": '{"${{ inputs.key }}": "${{ needs.cell.result }}"}',
-                "phase": "${{ needs.entry.outputs.phase }}",
+                "phase": ("${{ needs.entry.outputs.phase || needs.entry-beside.outputs.phase }}"),
                 "job-id": "${{ job.check_run_id }}",
-                "repair": "${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' }}",
+                "repair": (
+                    "${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' || "
+                    "(needs.entry.outputs.phase || needs.entry-beside.outputs.phase) == '' && "
+                    "needs.entry.result != 'failure' && needs.entry-beside.result != 'failure' }}"
+                ),
                 **_APP,
             },
         },
@@ -1907,13 +1947,95 @@ STAGE_COMPLETE = {
 
 
 def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
-    """Mutations: drop `needs.entry.outputs.phase != 'refused' &&` from `if:`; drop the
-    `!(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') &&` clause; drop
-    `needs.cell.result == 'cancelled' ||` from it; drop `key` from `resnap`; drop `stage` from it;
+    """Mutations: drop any one clause from `if:`; drop `entry-beside` from `needs`; drop
+    `mode: recover` from `resnap`; drop `key` from `resnap`; drop `stage` from it;
     replace `key` with `waves-json: ${{ toJSON(fromJSON(inputs.level_projection)[inputs.key]) }}`;
     `wave-results` keyed `L0-W0`; drop `phase`; `continue-on-error: true` on the job; prefix
-    `by-wave` with `inputs.by_wave ||`; drop `needs.entry.outputs.by_wave ||` from it; drop
+    `by-wave` with `inputs.by_wave ||`; drop `needs.entry-beside.outputs.by_wave ||` from it; drop
     `repair`; key `repair` on `needs.cell.result == 'success'`; compare `unwritten` `!= ''`; drop
-    the `unwritten` arm from `if:`; compare it there `!= ''`; drop `checks: read` from
+    the `unwritten` arm from `repair`; compare it there `!= ''`; drop `checks: read` from
     `permissions`."""
     assert workflow_jobs("stage.yml")["complete"] == STAGE_COMPLETE
+
+
+@pytest.mark.parametrize("ran", ["entry", "entry-beside"])
+@pytest.mark.parametrize(
+    ("result", "phase", "cell", "changed", "expected"),
+    [
+        pytest.param("failure", "refused", "skipped", {}, (False, False), id="refused"),
+        pytest.param("failure", "refused", "failure", {}, (False, False), id="refused-early"),
+        pytest.param(
+            "cancelled",
+            "refused",
+            "skipped",
+            {"cancelled()": True},
+            (False, False),
+            id="refused-cancel",
+        ),
+        pytest.param("success", "releasing", "success", {}, (False, False), id="green"),
+        pytest.param("success", "releasing", "failure", {}, (True, False), id="cell-failed"),
+        pytest.param("success", "releasing", "cancelled", {}, (True, False), id="cell-cancelled"),
+        pytest.param(
+            "success", "releasing", "skipped", {"cancelled()": True}, (True, False), id="run-cancel"
+        ),
+        pytest.param(
+            "success",
+            "releasing",
+            "success",
+            {"needs.cell.outputs.unwritten": "shipmate-check-write-failed"},
+            (True, True),
+            id="unwritten",
+        ),
+        pytest.param("failure", "releasing", "skipped", {}, (True, False), id="release-failed"),
+        pytest.param(
+            "cancelled", "releasing", "skipped", {}, (True, False), id="release-cancelled"
+        ),
+        pytest.param("failure", "", "skipped", {}, (True, False), id="failed-without-phase"),
+        pytest.param("cancelled", "", "skipped", {}, (True, True), id="lost"),
+        pytest.param("cancelled", "", "success", {}, (True, True), id="lost-after-the-release"),
+        pytest.param(
+            "skipped", "", "skipped", {"cancelled()": True}, (True, True), id="never-started"
+        ),
+        pytest.param("skipped", "", "skipped", {}, (False, True), id="neither-ran"),
+    ],
+)
+def test_complete_runs_and_repairs_by_the_entry_job_that_ran(
+    ran, result, phase, cell, changed, expected
+):
+    """`(runs, repairs)`, the other `entry` job skipped with empty outputs. An `entry` that lost
+    its runner ends `cancelled` with none of its outputs (testbed run 52977397406).
+
+    Mutations: read only `needs.entry` in the phase, or in the results -- entry-beside cases red;
+    restore the clause that skips a `cancelled` job without a phase -- lost red; drop the empty
+    phase from `repair` -- lost and never-started red; drop
+    `needs.entry-beside.result != 'failure'` from it -- failed-without-phase red;
+    let `cancelled()` pass a refused stage -- refused-cancel red; run on an empty phase alone --
+    neither-ran red."""
+    ctx = {"cancelled()": False, "needs.cell.result": cell, "needs.cell.outputs.unwritten": ""}
+    for job in ("entry", "entry-beside"):
+        ctx[f"needs.{job}.result"] = result if job == ran else "skipped"
+        ctx[f"needs.{job}.outputs.phase"] = phase if job == ran else ""
+    ctx.update(changed)
+    complete = workflow_jobs("stage.yml")["complete"]
+    (repair,) = [s["with"]["repair"] for s in complete["steps"] if "repair" in s["with"]]
+    assert (evaluate(complete["if"], ctx), evaluate(repair, ctx)) == expected
+
+
+def test_only_complete_snapshots_in_recover():
+    """Every `apply-snapshot` step of the workflows with its `mode` (None: `before`). Mutations:
+    `mode: recover` on `entry`'s or `save`'s step -- a completed check no longer refuses there;
+    drop it from `complete`."""
+    found = {
+        (path.name, job_id): step["with"].get("mode")
+        for path in sorted(WORKFLOWS.glob("*.yml"))
+        for job_id, job in workflow_jobs(path).items()
+        for step in job.get("steps") or []
+        if step.get("uses") == "$/actions/apply-snapshot"
+    }
+    assert found == {
+        ("apply-run.yml", "lock"): None,
+        ("stage.yml", "entry"): None,
+        ("stage.yml", "entry-beside"): None,
+        ("stage.yml", "complete"): "recover",
+        ("cell.yml", "save"): "applied",
+    }

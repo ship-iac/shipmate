@@ -218,13 +218,15 @@ _APP_KEY = {
 #: A level's first stage pre-flights and snapshots the whole level, a later stage its own key.
 _ONE_STAGE = "${{ !inputs.first && inputs.key || '' }}"
 
-#: `stage.yml`'s whole `entry` job, hand-written. It has no `if:`: every stage, each lane's first
-#: included, pre-flights, snapshots and releases itself. `releasing` overrides `mark`'s `refused`
+#: `stage.yml`'s whole `entry` job, hand-written. Its `if:` gives way to `entry-beside`, the same
+#: job, when cells start early: every stage, each lane's first included, pre-flights, snapshots and
+#: releases itself in one of the two. `releasing` overrides `mark`'s `refused`
 #: just before the release, which selects `key` from the raw `by_wave` by exact name: an
 #: expression lookup folds case. Every stage's `entry` takes the consumer's runner. A first stage
 #: handed a JSON `lock` acquires the run's locks before the guard; a refused handoff, that stage's
 #: acquire and verify refusals, and any stage's snapshot refusal write `refusal`.
 STAGE_ENTRY = {
+    "if": "${{ !inputs.early }}",
     "runs-on": "${{ inputs.runs_on }}",
     "timeout-minutes": 30,
     "permissions": {"actions": "read", "checks": "read"},
@@ -293,6 +295,7 @@ STAGE_ENTRY = {
         },
         {"id": "releasing", "shell": "bash", "run": 'echo "phase=releasing" >> "$GITHUB_OUTPUT"'},
         {
+            "name": "Release the stage",
             "uses": "$/actions/apply-release",
             "with": {
                 "mode": "release",
@@ -319,5 +322,24 @@ def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
     `if: ${{ inputs.by_wave == '' }}` on the snapshot step; move `handoff` before `mark`; drop
     the `run_attempt` clause from `acquire`; drop `cells` from `acquire`; `runs-on: ubuntu-slim`;
     omit `steps.handoff.outputs.refusal` or `steps.verify.outputs.refusal` from `refusal`; drop its
-    `startsWith(inputs.lock, '{')` gate."""
+    `startsWith(inputs.lock, '{')` gate; drop the job's `if:`; rename the release step."""
     assert workflow_jobs("stage.yml")["entry"] == STAGE_ENTRY
+
+
+def test_the_beside_entry_differs_only_in_its_condition():
+    """Mutations: add a step to `entry-beside` alone; drop its `timeout-minutes`; drop its `if:`,
+    and both run."""
+    assert workflow_jobs("stage.yml")["entry-beside"] == {
+        **STAGE_ENTRY,
+        "if": "${{ inputs.early }}",
+    }
+
+
+def test_the_release_step_is_the_one_the_wait_reads():
+    """Mutations: rename the step or the job `entry-beside` in `stage.yml`; give the name to a
+    second step."""
+    steps = workflow_jobs("stage.yml")[ar.ag.BESIDE_JOB]["steps"]
+    named = [s for s in steps if s.get("name") == ar.ag.RELEASE_STEP]
+    assert [(s["uses"], s["with"]["mode"]) for s in named] == [
+        ("$/actions/apply-release", "release")
+    ]
