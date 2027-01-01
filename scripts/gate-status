@@ -436,9 +436,12 @@ def _listed_plans(sha, pr):
 
 
 def _attempt_rank(row):
-    """`row`'s run attempt; one that is no int ranks above every int, as it passes no `_at`."""
+    """`row`'s run attempt. One that is no int ranks above every int, as it passes no `_at`, but
+    below every int on a `completed` row, which must not hide a live row of its run."""
     attempt = row.get("run_attempt")
-    return attempt if type(attempt) is int else math.inf
+    if type(attempt) is int:
+        return attempt
+    return -math.inf if row["status"] == "completed" else math.inf
 
 
 def _at(jobs, names, attempt):
@@ -489,6 +492,10 @@ def _live_plan(sha, pr):
     return max((i for i, v in judged.items() if v == "live"), default=0) or unread
 
 
+class _Changed(Exception):
+    """Ends the retries of a `success` that a later look ruled out."""
+
+
 def _green(sha, look, refuse):
     """Write `success`, `look` and then `refuse` before each retry. Returns what `look` found, in
     place of the write, or None once `success` is written."""
@@ -500,12 +507,12 @@ def _green(sha, look, refuse):
         found = found or look()
         refuse()
         if found:
-            # Not a `SystemExit`, which `retried` could read as transient and retry.
-            raise StopIteration
+            # Not a `SystemExit`, which here means a failed call or a hold and ends the command.
+            raise _Changed
 
     try:
         post(sha, "success", ALL_APPLIED, before_retry=before_retry)
-    except StopIteration:
+    except _Changed:
         return found
     return None
 

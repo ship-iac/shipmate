@@ -3675,6 +3675,17 @@ def test_settle_ranks_an_unreadable_attempt_above_every_int(in_process, monkeypa
     assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
 
 
+@pytest.mark.parametrize("ended_first", [True, False], ids=["ended-first", "live-first"])
+def test_settle_keeps_a_live_row_over_an_ended_one_with_no_attempt(
+    in_process, monkeypatch, ended_first
+):
+    """Mutation: rank every attempt that is no int above every int -> success."""
+    rows = [_auto(status="completed", attempt=None), _auto(attempt=2)]
+    first, second = rows if ended_first else reversed(rows)
+    seen = _settle_gh(monkeypatch, auto=[([first], 2), [second]], jobs={41: _DETECTING})
+    assert (_cli("settle", SHA, "7"), seen.calls[-1]) == (0, _live_post(41))
+
+
 def test_settle_takes_the_later_row_of_equal_attempts(in_process, monkeypatch):
     """Mutation: keep the first row of an attempt -> pending, run 41's jobs read."""
     seen = _settle_gh(monkeypatch, auto=[([_auto()], 2), [_auto(status="completed")]])
