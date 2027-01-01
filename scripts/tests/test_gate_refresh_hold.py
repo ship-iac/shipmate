@@ -15,8 +15,10 @@ dispatch and `scripts/gate-status` both execute.
 import functools
 import json
 import os
+import re
 
 import pytest
+from _detect_fixtures import dispatched_plan, listed_autoplan
 from _loader import (
     ACTIONS,
     action_yaml,
@@ -55,7 +57,11 @@ def _run_step(
     mode="",
     hold_description="",
     end_description="",
+    pr_number="",
+    **runs,
 ):
+    """The real step; `runs` is `run_with_gate_gh`'s `autoplans`, `dispatched` and `jobs`. Return
+    (process, the argv of each status POST)."""
     proc, calls = run_with_gate_gh(
         tmp_path,
         step_by("gate-refresh", name="Write the gate")["run"],
@@ -66,6 +72,7 @@ def _run_step(
             "HEAD_SHA": HEAD_SHA,
             "SHIPMATE_APP_ID": "7",
             "SHIPMATE_APP_SLUG": "shipmate-test",
+            "PR_NUMBER": pr_number,
             "MODE": mode,
             "HOLD_DESCRIPTION": hold_description,
             "END_DESCRIPTION": end_description,
@@ -77,26 +84,96 @@ def _run_step(
         sha=HEAD_SHA,
         checks=DONE + "\n",
         page1=gate,
+        **runs,
     )
     return proc, [c for c in calls if c[1].startswith("repos/acme/demo/statuses/")]
+
+
+#: `settle`'s log line, as `_untimed` leaves it.
+_LOOKED = "looked for a live plan run for N s: "
+
+
+def _untimed(stderr):
+    """`stderr` with the seconds of `settle`'s look, which vary, as `N`."""
+    return re.sub(r"(?m)^(looked for a live plan run for )[0-9.]+ s:", r"\1N s:", stderr)
 
 
 @bash_only
 def test_refuses_to_green_a_held_gate(tmp_path):
     """The step turns `gate-status`'s hold exit into one `::error::` line and exit 1.
-    Mutations: delete the hold check in `gate-status refresh` -> the hold is greened; drop the
-    step's `rc = 3` branch -> exit 3 and no annotation."""
-    proc, posted = _run_step(tmp_path, gate=gate_line("failure", RUN_URL))
-    assert (proc.returncode, proc.stdout, proc.stderr) == (
+    Mutations: delete the hold check in `gate-status settle` -> the hold is greened; drop the
+    step's `rc = 3` branch -> exit 3 and no annotation; `exit 0` in it -> the step passes."""
+    proc, posted = _run_step(tmp_path, gate=gate_line("failure", RUN_URL), pr_number="7")
+    assert (proc.returncode, proc.stdout, _untimed(proc.stderr)) == (
         1,
         (
             f"::error::shipmate / gate is held for {HEAD_SHA}; its status description on the pull"
             " request names the cause. A hold clears only when a new plan run rewrites the gate:"
             " comment shipmate plan, or push.\n"
         ),
-        "",
+        f"{_LOOKED}none\n",
     )
     assert posted == []
+
+
+_LIVE = (
+    "All applies are done. Plan run 100 was still running. If it ended and this is still pending, "
+    "comment shipmate plan"
+)
+_UNREAD = (
+    "All applies are done, but the plan runs of this commit could not be read. Comment "
+    "shipmate plan"
+)
+_DETECTING = json.dumps(
+    {
+        "total_count": 1,
+        "jobs": [
+            {
+                "id": 1,
+                "name": "shipmate / plan / detect",
+                "status": "in_progress",
+                "conclusion": None,
+                "run_attempt": 1,
+            }
+        ],
+    }
+)
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("runs", "rc", "stderr", "post"),
+    [
+        (
+            {"dispatched": [dispatched_plan(100, 7)], "jobs": {100: _DETECTING}},
+            0,
+            f"{_LOOKED}run 100 attempt 1: live\n::notice::{_LIVE}\n",
+            _status_argv("pending", _LIVE),
+        ),
+        (
+            {"dispatched": [dispatched_plan(100, 8)], "jobs": {100: _DETECTING}},
+            0,
+            f"{_LOOKED}none\n",
+            GREEN_ARGV,
+        ),
+        (
+            {"autoplans": [listed_autoplan(41, HEAD_SHA)]},
+            1,
+            (
+                f"{_LOOKED}none\n"
+                "::error::could not read the automatic plan runs of the commit; the gate of "
+                f"{HEAD_SHA} is pending. Comment shipmate plan\n"
+            ),
+            _status_argv("pending", _UNREAD),
+        ),
+    ],
+    ids=["live-plan", "plan-of-another-pull-request", "unread-run-list"],
+)
+def test_an_applys_write_looks_for_a_live_plan(tmp_path, runs, rc, stderr, post):
+    """Mutations: `refresh "$HEAD_SHA"` for `settle "$HEAD_SHA" "$PR_NUMBER"` -> the live plan and
+    the unread list are greened; `exit 0` for the last `exit "$rc"` -> the unread list passes."""
+    proc, posted = _run_step(tmp_path, pr_number="7", **runs)
+    assert (proc.returncode, proc.stdout, _untimed(proc.stderr), posted) == (rc, "", stderr, [post])
 
 
 @bash_only
@@ -104,14 +181,14 @@ def test_refuses_to_green_a_held_gate(tmp_path):
 def test_a_pending_or_absent_gate_still_greens(tmp_path, gate):
     # The legitimate transition the refusal must not break: gate-state writes `pending` while
     # applies are outstanding, and completing them is what gate-refresh exists to record.
-    proc, posted = _run_step(tmp_path, gate=gate)
+    proc, posted = _run_step(tmp_path, gate=gate, pr_number="7")
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert posted == [GREEN_ARGV]
 
 
 @bash_only
 def test_a_hold_description_writes_a_hold(tmp_path):
-    """Mutation: swap the `hold` and `refresh` branches of the dispatch -> a green POST."""
+    """Mutation: swap the `hold` and `settle` branches of the dispatch -> no `failure` POST."""
     proc, posted = _run_step(tmp_path, hold_description="re-plan this pull request")
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert posted == [_status_argv("failure", "re-plan this pull request")]
@@ -134,8 +211,8 @@ PUBLISH_HOLD = (
 )
 def test_an_end_description_ends_only_this_runs_publish_hold(tmp_path, gate, posted_states):
     """`gate-status end` writes over this run's publish hold and leaves its final gate. Mutations:
-    `hold` in place of `end` -> the final `pending` turns `failure`; drop the `end` branch -> a
-    refresh greens."""
+    `hold` in place of `end` -> the final `pending` turns `failure`; drop the `end` branch -> the
+    step refuses the empty `pr-number`."""
     proc, posted = _run_step(tmp_path, gate=gate, end_description="re-plan this pull request")
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert posted == [_status_argv(s, "re-plan this pull request") for s in posted_states]
@@ -211,6 +288,7 @@ def _run_publishing(tmp_path, *, newer_rc=0, newer_stderr="", **other):
         "FAKE_NEWER_STDERR": newer_stderr,
         "GITHUB_ACTION_PATH": str(ACTIONS / "gate-refresh"),
         "HEAD_SHA": HEAD_SHA,
+        "PR_NUMBER": "",
         **{k.upper(): inputs.get(k, "") for k in _MODE_INPUTS},
     }
     proc = run_step(tmp_path, step_by("gate-refresh", name="Write the gate")["run"], env)
@@ -286,6 +364,21 @@ def test_two_modes_at_once_are_refused(tmp_path):
     )
 
 
+@bash_only
+def test_an_applys_write_without_a_pull_request_number_is_refused(tmp_path):
+    """Mutation: drop the empty `pr-number` test -> `gate-status settle` runs."""
+    proc, calls = _run_publishing(tmp_path, mode="")
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        (
+            "::error::pr-number must be set when mode, hold-description and end-description are "
+            "empty\n"
+        ),
+        "",
+        [],
+    )
+
+
 #: The whole `inputs` map, hand-written.
 EXPECTED_INPUTS = {
     "head-sha": {
@@ -307,24 +400,33 @@ EXPECTED_INPUTS = {
             "`publishing` writes this run's `pending` publish hold unless a newer plan run holds "
             "the gate, and then writes nothing. It may not be set with hold-description or "
             "end-description; any other non-empty value refuses. Empty: hold-description or "
-            "end-description selects the write, else a refresh."
+            "end-description selects the write, else an apply's write."
+        ),
+        "required": False,
+        "default": "",
+    },
+    "pr-number": {
+        "description": (
+            "The pull request whose `shipmate plan` runs an apply's write looks for. Required for "
+            "that write; every other write ignores it."
         ),
         "required": False,
         "default": "",
     },
     "hold-description": {
         "description": (
-            "Writes a `failure` gate with this description instead of a refresh; leads with the "
-            "recovery, since the statuses API keeps 140 characters."
+            "Writes a `failure` gate with this description instead of an apply's write; leads with "
+            "the recovery, since the statuses API keeps 140 characters."
         ),
         "required": False,
         "default": "",
     },
     "end-description": {
         "description": (
-            "Writes a `failure` gate with this description instead of a refresh, only when the "
-            "newest gate is this run's `pending` publish hold; otherwise writes nothing. May not "
-            "be set with any other mode input. Leads with the recovery, as hold-description does."
+            "Writes a `failure` gate with this description instead of an apply's write, only when "
+            "the newest gate is this run's `pending` publish hold; otherwise writes nothing. May "
+            "not be set with any other mode input. Leads with the recovery, as hold-description "
+            "does."
         ),
         "required": False,
         "default": "",
@@ -333,6 +435,6 @@ EXPECTED_INPUTS = {
 
 
 def test_gate_refresh_declares_these_whole_inputs():
-    """Mutations, each run: default `mode` to `publishing`; re-add `deploy-count`; mark one
-    `required: true`; drop `publishing` from the `mode` description."""
+    """Mutations, each run: default `mode` to `publishing`; default `pr-number` to `"7"`; re-add
+    `deploy-count`; mark one `required: true`; drop `publishing` from the `mode` description."""
     assert action_yaml("gate-refresh")["inputs"] == EXPECTED_INPUTS

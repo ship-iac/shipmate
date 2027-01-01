@@ -70,13 +70,14 @@ def test_credentialed_actions_exist():
         assert path.is_file(), f"CREDENTIALED_ACTIONS entry {action!r} has no {path}"
 
 
-#: gate-refresh's mint, whole: the gate write needs `statuses: write`, the refresh's check scan
-#: `checks: read`.
+#: gate-refresh's mint, whole: the gate write needs `statuses: write`, an apply's write
+#: `checks: read` for its check scan and `actions: read` for its look at the plan runs.
 EXPECTED_GATE_MINT = {
     "client-id": "${{ inputs.app-id }}",
     "private-key": "${{ inputs.private-key }}",
     "permission-checks": "read",
     "permission-statuses": "write",
+    "permission-actions": "read",
 }
 
 
@@ -85,6 +86,7 @@ EXPECTED_WRITE_ENV = {
     "GH_TOKEN": "${{ steps.token.outputs.token }}",
     "HEAD_SHA": "${{ inputs.head-sha }}",
     "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
+    "PR_NUMBER": "${{ inputs.pr-number }}",
     "MODE": "${{ inputs.mode }}",
     "HOLD_DESCRIPTION": "${{ inputs.hold-description }}",
     "END_DESCRIPTION": "${{ inputs.end-description }}",
@@ -97,8 +99,9 @@ def test_gate_refresh_mints_an_app_statuses_token():
     `integration_id` to the App, so the gate is written with the App token gate-refresh mints.
     test_no_engine_job_grants_stale_checks_or_statuses_write covers the GITHUB_TOKEN side.
 
-    Mutations: drop `permission-statuses` from the mint; `GH_TOKEN: ${{ github.token }}`; drop
-    `SHIPMATE_APP_SLUG`; read it from `steps.plantoken`.
+    Mutations: drop `permission-statuses` or `permission-actions` from the mint; `GH_TOKEN:
+    ${{ github.token }}`; drop `SHIPMATE_APP_SLUG`; read it from `steps.plantoken`; `PR_NUMBER:
+    ${{ inputs.app-id }}`, a decimal too.
     """
     assert step_by("gate-refresh", name="Mint App installation token")["with"] == (
         EXPECTED_GATE_MINT
