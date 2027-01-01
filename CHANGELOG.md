@@ -8,7 +8,9 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
-## [0.77.0] — 2026-12-31
+## [0.77.0] — 2027-01-01
+
+Tags `b3282b6`.
 
 Re-pin with `python <engine>/scripts/repin <consumer> v0.77.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no manual re-plan.
 
