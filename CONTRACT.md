@@ -174,8 +174,8 @@ first, one at a time per head (§Comment-ops, "The aggregate gate"):
   / <stack>` check on the PR head is already complete (an apply's gate write ran before that
   write);
 - an apply's gate write, by the apply run's `summary` job, once every
-  `shipmate / apply / <env> / <stack>` check on the PR head is complete and it finds no
-  live plan run (§Comment-ops, "The aggregate gate") — a targeted `shipmate apply <env>` of only
+  `shipmate / apply / <env> / <stack>` check on the PR head is complete and its look
+  rules out a live plan run (§Comment-ops, "The aggregate gate") — a targeted `shipmate apply <env>` of only
   some environments leaves the gate pending.
 
 ### Apply check lifecycle
@@ -2970,9 +2970,10 @@ workflow-run boundary:
     group: the merged pull request keeps the cell locks that run owed, and the
     reply may not have posted; re-run the post-merge run's failed jobs.
 
-  Once every apply check on the head is done, an apply `summary` lists the
-  automatic plan runs of the commit and the `shipmate plan` runs of the pull
-  request. When no hold stands, it writes the gate by what it finds:
+  Once every apply check on the head is done, unless the gate is already `success`,
+  an apply `summary` lists the automatic plan runs of the commit and the
+  `shipmate plan` runs of the pull request. When no hold stands, it writes the gate
+  by what it finds:
 
   | It finds | Gate | Apply run |
   | --- | --- | --- |
@@ -3964,8 +3965,8 @@ run closes it only when all of these hold, and otherwise leaves it open:
 - no other apply run the App dispatched for it is live, and its runs could all be
   listed.
 
-A later plan of it can close one left open, under the same conditions: the plan run
-an apply found live, or a `shipmate plan`. The next sweep that plans a cell dispatches
+A later plan of it, such as the run an apply found live or a `shipmate plan`, can
+close one left open under the same conditions. The next sweep that plans a cell dispatches
 one, unless an apply or a plan of it is queued or running, its runs cannot all
 be listed, or the sweep rebuilds it, which starts a plan too. A push the run sees right after closing reopens the pull
 request, with a warning in the run log and no comment.

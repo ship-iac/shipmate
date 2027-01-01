@@ -29,8 +29,9 @@ one and says when it closes.
 </picture>
 
 - **To restore what git says**, comment `shipmate apply <env>`. Nothing applies
-  without a comment, in an `apply_mode: auto` environment too. The pull request closes
-  itself once nothing is left to apply for it.
+  without a comment, in an `apply_mode: auto` environment too. The pull request can
+  close itself once nothing is left to apply for it
+  ([`../CONTRACT.md`](../CONTRACT.md) §Drift pull requests, "Close").
 - **When the live value is right**, change the code in a pull request of your own.
   Closing the drift pull request by hand does not dismiss the drift: the next sweep
   that finds it opens a new one.
