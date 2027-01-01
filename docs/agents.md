@@ -76,11 +76,12 @@ A plan longer than 65,535 bytes is cut there, and ends with a link to the plan r
 | On the head commit | Meaning | Next |
 | --- | --- | --- |
 | No gate from the App | No plan run has published on this commit | Look at the newest shipmate run |
-| Gate `pending`, description names a plan run | That run is publishing, or ended before it finished | Wait while it runs. If it ended, comment `shipmate plan` |
+| Gate `pending`, description names a plan run | That run is publishing, still ran when the applies ended, or ended before it finished | Wait while it runs. If it ended, comment `shipmate plan` |
 | Gate `pending`, description says `behind` | The base branch changed the same stack, or conflicts | Update the branch, unless that push can start an `auto` apply no person allowed |
 | Gate `pending`, description says the pull request was a draft | Nothing was planned | Comment `shipmate plan` |
 | Gate `pending`, description says `push a commit to re-plan` | An earlier plan's checks are open or unreadable | Push a commit, with the same limit |
 | Gate `pending`, description starts `stacked` | A pull request based on this one holds this one's cells | Report it. A person retargets that pull request and merges it first |
+| Gate `pending`, description says the plan runs could not be read | The applies are done, and a plan may still run | Comment `shipmate plan` |
 | Gate `pending`, any other description | Cells wait to be applied | Read the apply checks, report the plan, wait for a person |
 | Gate `failure` | A plan failed or is incomplete | Read the description and the run it names |
 | Gate `success` | The last plan that published has nothing left to apply | Check that no newer plan run is running or failed, then the pull request can merge |

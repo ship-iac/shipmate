@@ -39,7 +39,7 @@ what it leaves.
 
 `shipmate / gate` is written on the PR head commit by `scripts/gate-status`,
 through `actions/summary` (the plan run) and `actions/gate-refresh` (an
-apply's refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
+apply's gate write, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 
 | State | gate | Merge |
 |-------|-----------|-------|
@@ -61,7 +61,9 @@ apply's refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 | A changed cell's stack was changed by the base since the branch left it, or the merge of the base conflicts | `pending` — "`<n> cell(s) behind <base>; update the branch from <base>`" | blocked |
 | Plans succeeded, applies still pending | `pending` | blocked |
 | Nothing for this run to apply, but an earlier plan's apply check is still open on the head | `pending` — "`an earlier plan's <n> apply check(s) are still open on this head; push a commit to re-plan`", or "`could not read this head's apply checks; push a commit to re-plan`" | blocked |
-| Nothing left to apply | `success` | allowed |
+| Every apply check was done when an apply ended, and a plan run of the commit or of the pull request was still running | `pending` — "`All applies are done. Plan run <id> was still running. If it ended and this is still pending, comment shipmate plan`" | blocked until that plan run or a later one, or a later apply, writes `success` |
+| Every apply check was done when an apply ended, and it could not read the plan runs | `pending` — "`All applies are done, but the plan runs of this commit could not be read. Comment shipmate plan`" | blocked |
+| Nothing left to apply, and no row above applies | `success` | allowed |
 
 `shipmate / gate` is a commit status, not a check-run (it is commit-scoped,
 so a commit that carries two plan runs — draft→ready, or a rapid re-push —

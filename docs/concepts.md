@@ -21,8 +21,9 @@ flowchart TD
 
 A push plans the changed cells, each in its own job. shipmate then posts the plan comment, one
 pending apply check per changed cell, and a pending `shipmate / gate`. The apply comment starts the
-applies. When every apply check is done the gate turns `success` and the pull request can merge. A
-push starts over with a new plan. A failed cell stays pending, and the gate with it.
+applies. When every apply check is done the gate turns `success` and the pull request can merge; a
+plan of the same commit that still runs keeps it pending. A push starts over with a new plan. A
+failed cell stays pending, and the gate with it.
 
 Other paths: a plan with no change turns the gate `success` at once, a draft is planned only on
 `shipmate plan`, a `targeted` environment needs `shipmate apply <env>`, and an `auto` environment
@@ -217,8 +218,9 @@ shipmate applies a pull request's changes before it merges:
    ([`setup-reference.md`](setup-reference.md) §Applying an environment after a
    push or ready click).
 3. `shipmate / gate` turns `success` once every apply check on the head is done
-   and no plan hold stands ([`branch-protection.md`](branch-protection.md) lists
-   the gate states).
+   and no plan hold stands. An apply leaves it `pending` while a plan run of the
+   commit is live ([`branch-protection.md`](branch-protection.md) lists the gate
+   states).
 4. The pull request merges.
 
 The merge starts no apply. Where the GitHub plan offers rulesets, a strict

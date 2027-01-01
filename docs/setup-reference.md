@@ -760,6 +760,13 @@ Properties that fall out of the existing gate semantics:
   stay pending — gate stays pending, so auto-merge waits until someone runs the
   targeted `shipmate apply <env>`. Arming auto-merge never weakens the
   apply-before-merge guarantee; it only removes the final click.
+- **A running plan keeps the gate pending.** When the applies end while a plan run
+  of the same commit still runs, the gate stays `pending`, and auto-merge waits
+  for that plan. If the plan ended and the gate is still `pending`, comment
+  `shipmate plan`
+  ([`troubleshooting.md`](troubleshooting.md#shipmate--gate-never-goes-green)).
+  A gate that is `success` before a re-plan starts stays `success` until that plan
+  writes it, so auto-merge can merge during the re-plan.
 - **Stale bases don't sneak through the merge.** With "require branches up to
   date" (strict), a base moved since the plans ran blocks the auto-merge until
   the branch is updated. Each merge puts every other open pull request behind
