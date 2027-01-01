@@ -103,7 +103,7 @@ def test_refuses_to_green_a_held_gate(tmp_path):
     """The step turns `gate-status`'s hold exit into one `::error::` line and exit 1.
     Mutations: delete the hold check in `gate-status settle` -> the hold is greened; drop the
     step's `rc = 3` branch -> exit 3 and no annotation; `exit 0` in it -> the step passes."""
-    proc, posted = _run_step(tmp_path, gate=gate_line("failure", RUN_URL), pr_number="7")
+    proc, posted = _run_step(tmp_path, gate=gate_line("failure", RUN_URL), pr_number="12")
     assert (proc.returncode, proc.stdout, _untimed(proc.stderr)) == (
         1,
         (
@@ -145,13 +145,13 @@ _DETECTING = json.dumps(
     ("runs", "rc", "stderr", "post"),
     [
         (
-            {"dispatched": [dispatched_plan(100, 7)], "jobs": {100: _DETECTING}},
+            {"dispatched": [dispatched_plan(100, 12)], "jobs": {100: _DETECTING}},
             0,
             f"{_LOOKED}run 100 attempt 1: live\n::notice::{_LIVE}\n",
             _status_argv("pending", _LIVE),
         ),
         (
-            {"dispatched": [dispatched_plan(100, 8)], "jobs": {100: _DETECTING}},
+            {"dispatched": [dispatched_plan(100, 7)], "jobs": {100: _DETECTING}},
             0,
             f"{_LOOKED}none\n",
             GREEN_ARGV,
@@ -171,8 +171,9 @@ _DETECTING = json.dumps(
 )
 def test_an_applys_write_looks_for_a_live_plan(tmp_path, runs, rc, stderr, post):
     """Mutations: `refresh "$HEAD_SHA"` for `settle "$HEAD_SHA" "$PR_NUMBER"` -> the live plan and
-    the unread list are greened; `exit 0` for the last `exit "$rc"` -> the unread list passes."""
-    proc, posted = _run_step(tmp_path, pr_number="7", **runs)
+    the unread list are greened; `"$SHIPMATE_APP_ID"` for `"$PR_NUMBER"` -> the live plan is
+    greened; `exit 0` for the last `exit "$rc"` -> the unread list passes."""
+    proc, posted = _run_step(tmp_path, pr_number="12", **runs)
     assert (proc.returncode, proc.stdout, _untimed(proc.stderr), posted) == (rc, "", stderr, [post])
 
 
@@ -181,7 +182,7 @@ def test_an_applys_write_looks_for_a_live_plan(tmp_path, runs, rc, stderr, post)
 def test_a_pending_or_absent_gate_still_greens(tmp_path, gate):
     # The legitimate transition the refusal must not break: gate-state writes `pending` while
     # applies are outstanding, and completing them is what gate-refresh exists to record.
-    proc, posted = _run_step(tmp_path, gate=gate, pr_number="7")
+    proc, posted = _run_step(tmp_path, gate=gate, pr_number="12")
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert posted == [GREEN_ARGV]
 
