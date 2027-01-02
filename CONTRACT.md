@@ -3583,8 +3583,10 @@ counted newer plan's, ends
 - **Mergeability.** With a pending cell in an `auto` environment neither held
   nor `targeted`, `detect` reads the pull request
   until GitHub reports `mergeable` as non-null, at most 12 reads 5 s apart.
-  Every read refuses when the head is no longer `ref`: the new head's autoplan
-  decides its own apply. A drift pull request (§Drift pull requests) refuses:
+  Every read refuses when the head is no longer `ref`, ending ``The new
+  head's autoplan decides its own apply. If a cell of an `auto` environment stays
+  pending, comment `shipmate apply`, which can also apply other environments'
+  pending cells.`` A drift pull request (§Drift pull requests) refuses:
   ``auto apply refused: a drift pull request applies only on a comment; comment `shipmate apply <env>`.`` A read with no head branch, or on a
   branch named like one with no default branch or changed file count, refuses: `auto apply
   refused: shipmate could not tell whether pull request #<n> is a drift pull

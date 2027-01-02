@@ -1511,7 +1511,10 @@ def _verify_pull(repo, pr, head, where, run):
     if sha != head:
         raise SystemExit(
             f"::error::apply aborted for {where}: pull request #{pr} is at {sha}, not at {head}, "
-            f"the head this apply was requested for; {_RETRY}"
+            "the head this apply was requested for; wait for the new head's plan, then comment the "
+            "same command again; after an automatic apply, the new head's plan decides, and if a "
+            "cell of an `auto` environment stays pending, comment `shipmate apply`, which can also "
+            "apply other environments' pending cells"
         )
     return pull
 

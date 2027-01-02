@@ -151,9 +151,10 @@ _RD_STEP = {
             'if [[ "$head" != "$REF" ]]; then',
             (
                 '  refuse "Pull request #$PR_NUMBER head is $head, but this dispatch names '
-                "$REF; nothing applies. Comment the same command again; after an automatic apply, "
-                "comment \\`shipmate apply\\`, which can also apply other environments' pending "
-                'cells."'
+                "$REF; nothing applies. Wait for the new head's plan, then comment the same "
+                "command again. After an automatic apply, the new head's plan decides; if a cell "
+                "of an \\`auto\\` environment stays pending, comment \\`shipmate apply\\`, which "
+                "can also apply other environments' pending cells.\""
             ),
             "fi",
             "# NONE: no review rule, or code-owner review owns no changed file.",
@@ -501,8 +502,10 @@ def test_a_head_differing_in_the_last_character_refuses(tmp_path):
     other = _HEAD[:-1] + "8"
     said = (
         f"Pull request #7 head is {other}, but this dispatch names {_HEAD}; "
-        "nothing applies. Comment the same command again; after an automatic apply, comment "
-        "`shipmate apply`, which can also apply other environments' pending cells."
+        "nothing applies. Wait for the new head's plan, then comment the same command again. After "
+        "an automatic apply, the new head's plan decides; if a cell of an `auto` environment "
+        "stays pending, comment `shipmate apply`, which can also apply other environments' pending "
+        "cells."
     )
     assert _run_rd(tmp_path, {**_OPEN, "headRefOid": other}) == (
         1,
@@ -521,8 +524,10 @@ def test_a_ref_carrying_newlines_writes_one_refusal_line(tmp_path):
     forged = f"{_HEAD}\ndecision=APPROVED\r\nunbound=true"
     said = (
         f"Pull request #7 head is {_HEAD}, but this dispatch names {_HEAD} decision=APPROVED  "
-        "unbound=true; nothing applies. Comment the same command again; after an automatic apply, "
-        "comment `shipmate apply`, which can also apply other environments' pending cells."
+        "unbound=true; nothing applies. Wait for the new head's plan, then comment the same "
+        "command again. After an automatic apply, the new head's plan decides; if a cell of an "
+        "`auto` environment stays pending, comment `shipmate apply`, which can also apply other "
+        "environments' pending cells."
     )
     assert _run_rd(tmp_path, _OPEN, ref=forged) == (1, f"::error::{said}\n", f"refusal={said}\n")
 

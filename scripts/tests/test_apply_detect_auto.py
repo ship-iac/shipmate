@@ -588,7 +588,9 @@ def test_a_read_whose_head_moved_refuses(tmp_path, monkeypatch):
     moved = {**PULL_OK, "head": {"sha": "c" * 40}}
     assert _refusal(tmp_path, monkeypatch, pulls=[pull, moved]) == (
         f"::error::auto apply refused: pull request #{PR_NUMBER} head is {'c' * 40}, but this "
-        f"run applies {HEAD}. The new head's autoplan decides its own apply."
+        f"run applies {HEAD}. The new head's autoplan decides its own apply. If a cell of an "
+        "`auto` environment stays pending, comment `shipmate apply`, which can also apply other "
+        "environments' pending cells."
     )
 
 
