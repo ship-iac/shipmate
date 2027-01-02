@@ -2948,9 +2948,10 @@ workflow-run boundary:
     whole: the listing is still short of its `total_count` or still repeats a row
     after two more reads, lists a row with no id, or runs past 50 pages, or
     holds a row that is not the App's or has no valid id, name, status or conclusion, or
-    `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or
-    [repeat the apply](docs/troubleshooting.md#repeat-an-apply); past 50 pages a
-    re-run refuses again on the same head, so, while the pull request is open, push a
+    `SHIPMATE_APP_ID` is not a decimal id. Re-run the failed `summary` job, or
+    [repeat the apply](docs/troubleshooting.md#repeat-an-apply). "Re-run all jobs"
+    of a commented apply refreshes no gate once its comment is claimed. Past 50
+    pages a re-run refuses again on the same head, so, while the pull request is open, push a
     commit to plan a new head (`docs/troubleshooting.md` §`could not refresh the gate
     of <sha>`). Its waiting cells keep their apply checks pending, so no refresh
     greens the gate until they apply. An apply `summary` cancelled after the result

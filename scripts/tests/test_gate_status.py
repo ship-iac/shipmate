@@ -3526,16 +3526,21 @@ def _look_line(*runs, seconds="0.0"):
 
 
 _WRITE_ANYWAY = [*_TO_LOOK, *_LOOK, "gate", _GREEN]
+_DEV = {"login": "dev"}
 
 
 @pytest.mark.parametrize(
     ("auto", "plans"),
-    [([_auto()], []), ([], [dispatched_plan(41, "7")])],
-    ids=["automatic", "commanded"],
+    [
+        ([_auto()], []),
+        ([], [dispatched_plan(41, "7")]),
+        ([], [dispatched_plan(41, "7", actor=_DEV, triggering_actor=_DEV)]),
+    ],
+    ids=["automatic", "commanded", "by-hand"],
 )
 def test_settle_writes_pending_while_a_plan_is_live(in_process, monkeypatch, capsys, auto, plans):
-    """Mutations: skip the look -> both green; leave out the `shipmate plan` runs -> commanded
-    green."""
+    """Mutations: skip the look -> all green; leave out the `shipmate plan` runs -> commanded and
+    by-hand green; keep only the runs a bot started -> by-hand green."""
     seen = _settle_gh(monkeypatch, auto=[auto], plans=[plans], jobs={41: _DETECTING})
     assert (_cli("settle", SHA, "7"), seen.calls, capsys.readouterr()) == (
         0,

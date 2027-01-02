@@ -350,7 +350,7 @@ Live infrastructure differs from the default branch in dev:
 {rows}
 
 {more}Comment `shipmate apply dev` to restore what git says. This pull request changes no file and \
-closes itself once nothing is left to apply for it.
+can close itself once nothing is left to apply for it.
 
 If the live value is right, change the code in a pull request of your own. Until then, each sweep \
 that still finds the drift opens a pull request again.

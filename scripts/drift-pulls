@@ -348,7 +348,7 @@ def _body(env, cells, waiting, url):
                 *more,
                 (
                     f"Comment `shipmate apply {env}` to restore what git says. This pull request "
-                    "changes no file and closes itself once nothing is left to apply for it."
+                    "changes no file and can close itself once nothing is left to apply for it."
                 ),
                 (
                     "If the live value is right, change the code in a pull request of your own. "
