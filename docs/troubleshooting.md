@@ -1265,8 +1265,10 @@ error.
 | `the Google Cloud credential file could not be written and exported: <reason>` | The runner could not write to its temporary directory. `<reason>` is the system's own, such as a full disk. |
 | `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, a non-empty provider and service_account, or a non-empty client_id, subscription_id and tenant_id `` | An engine defect, on AWS, Google Cloud or Azure. Report it. |
 
-After the fix, comment `shipmate plan` for a plan cell. For an apply or unlock cell comment the
-same command again, and for a drift cell start the sweep again.
+After the fix, comment `shipmate plan` for a plan cell. For an apply cell comment the same command
+again; after an automatic apply, comment `shipmate apply`, which can also apply other environments'
+pending cells. For an unlock cell comment the same command again, and for a drift cell start the
+sweep again.
 
 ### The Azure login is refused
 
@@ -1282,7 +1284,9 @@ Cloud login (§The Google Cloud login is refused). The `::error::` line is one o
 | `Azure issued no access token for the client <client id>, subject <subject>: <cause>` | Check first that the table names the right client for the path, `plan` or `apply`, and never give an apply client the subject of an `<env>-plan` environment. The message names the issuer, the subject and the audience a federated credential of that client needs when none matches the token's issuer (`AADSTS700211`), audience (`AADSTS700212`) or subject (`AADSTS700213`), or the client has none (`AADSTS70025`). Check that the subject names this repository and this environment, then add the credential ([`azure.md`](azure.md) §Bind the subjects); all three must match exactly. When it exists, wait some minutes and try again. On another code follow Azure's message, and compare `<client id>` and the tenant in the table with the app in Azure. |
 | `the Azure settings could not be exported: <reason>` | The runner could not write to the job's environment file. `<reason>` is the system's own, such as a full disk. |
 
-After the fix, repeat the run as after a refused Google Cloud login.
+After the fix, repeat the run as after a refused Google Cloud login. For an apply cell comment the
+same command again; after an automatic apply, comment `shipmate apply`, which can also apply other
+environments' pending cells.
 
 A login that succeeds proves no role assignment. A missing one shows as a 403 at `tofu init` or
 later.
@@ -1496,15 +1500,17 @@ nothing.
   request's cell(s) in <env> ``: wait until `#<n>` merges or closes. While a run of `#<n>` may
   still apply, it fails (§`shipmate unlock <env> --evict` failed: `a holder's
   run may still apply`).
-- After the lock step form, comment `shipmate apply` again: the new run leaves
-  the locked cell pending and applies the rest. "Re-run failed jobs" does not
+- After the lock step form, comment the same apply command again (after an automatic
+  apply, `shipmate apply`, which can also apply other environments' pending cells):
+  the new run leaves the locked cell pending and applies the rest. "Re-run failed jobs" does not
   re-run `detect`, so its `lock` job tries the same cells again, and a one-lane
   run's re-run `entry` takes no lock, so every cell refuses.
 - "Re-run failed jobs" on an apply run re-runs its failed stages without the
   `lock` job, and a re-run `entry` acquires nothing. Every apply cell checks the lock before its cloud credentials and
   refuses if this pull request no longer holds it, which the `no longer holds
-  its cell lock` form reports. Comment `shipmate apply` again instead: the new
-  run locks the cell again, or leaves it pending and names its holder.
+  its cell lock` form reports. Comment the same apply command again instead (after an
+  automatic apply, `shipmate apply`, which can also apply other environments' pending
+  cells): the new run locks the cell again, or leaves it pending and names its holder.
 - A lock read that fails refuses with `` could not confirm pull request #<pr>
   holds its cell lock (<why>) ``. §An apply cell refused: ``apply aborted for
   `<env>` / `<stack>`: ...`` has it and the check's other refusals.
@@ -1547,7 +1553,8 @@ run's commit. On a merge it keeps each one whose apply check is pending on the
 merged head, and every one when those checks cannot be read. The reply reports
 any lock it could not release (next item).
 
-- Comment the same apply command again. A secondary rate limit clears in minutes.
+- Comment the same command again; after an automatic apply, comment `shipmate apply`,
+  which can also apply other environments' pending cells. A secondary rate limit clears in minutes.
 - When the job also fails with `pull request #<pr> holds each cell lock left`,
   the locks it names stay held by this pull request, and the apply comment's
   fence lists them after `<n> cell lock(s) left:`. A lock marked
@@ -1556,7 +1563,9 @@ any lock it could not release (next item).
   §Cell locks states when its merge or close releases them.
 - ``could not lock `<env>` / `<stack>`: <ref> moved while this run acquired it``
   means the lock was released or retaken by another run of this pull request
-  while this one wrote it. Comment the same apply command again.
+  while this one wrote it. Comment the same command again; after an automatic
+  apply, comment `shipmate apply`, which can also apply other environments' pending
+  cells.
 
 ### `no lock handoff reached this apply's first stage`, or the lock handoff `is not the object this stage reads` or `does not list as many distinct cells as this run's stages hold`
 
@@ -1714,14 +1723,16 @@ each stop leaves:
   `apply` and `save` jobs and its apply check first. A lost runner also ends the job
   `cancelled`, after about 35 minutes: `complete` then runs, and writes back only
   the checks still `in_progress` under the run. In every case,
-  comment `shipmate apply` again; a lock it created stays held by this pull
+  comment the same apply command again (after an automatic apply, `shipmate apply`,
+  which can also apply other environments' pending cells); a lock it created stays held by this pull
   request, and `shipmate unlock <env> --evict` from another pull request frees
   it.
 - **`lock`.** `waves` skips, so no cell applies. `summary` runs and its result
   comment reads the run as cancelled. When `summary` posted no result comment
   or did not succeed, `apply.yml`'s `outcome` job runs: it replies when no
   result comment was posted, and otherwise only ends the running apply check.
-  Comment `shipmate apply` again.
+  Comment the same command again; after an automatic apply, comment
+  `shipmate apply`, which can also apply other environments' pending cells.
 - **`release`.** Stopped in its reads before the deletes, it sent no delete and
   every lock stays held. Stopped during the deletes, deletes of earlier chunks
   may have landed and the rest stay held. Re-run it (§A cell stays locked after
@@ -2193,7 +2204,9 @@ Delete the secret where it is:
 `gh secret delete SHIPMATE_APP_PRIVATE_KEY --env <binding> --repo <owner>/<repo>`,
 or without `--env` for a repository secret, or with `--org <org>` for an
 organization secret. Keep the key only on `shipmate-engine`
-(`docs/github-app.md` §5–6), then apply again: comment `shipmate apply`.
+(`docs/github-app.md` §5–6), then comment the same apply command again (after an
+automatic apply, `shipmate apply`, which can also apply other environments' pending
+cells).
 
 ### The apply step ran and its state is not confirmed
 
@@ -2246,16 +2259,16 @@ The steps are the same for every cause:
    - The object does not exist: the plan is right to create it.
    - The object exists: adopt it, as below, and compare the new plan again.
    - You cannot tell: do not apply the plan.
-6. Apply the plan you compared. For an `apply_mode: targeted` environment, comment
-   `shipmate apply <env>` where this step says `shipmate apply`: a bare apply
-   leaves that environment out.
+6. Apply the plan you compared. Comment the original apply command, its environment
+   included; after an automatic apply, comment `shipmate apply`, which can also apply
+   other environments' pending cells.
    - It is on a new head or a new pull request. In an `apply_mode: auto`
      environment, mark a draft ready only once the comparison is settled: that
      plans again and applies. Elsewhere, mark a draft ready, wait for the plan,
-     then comment `shipmate apply`.
+     then comment the command.
    - It is on the held head: first return the held check to `queued` as in
      [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
-     `shipmate apply` then applies the newest plan.
+     The command then applies the newest plan.
    - It shows no change: nothing is left to apply, and the re-plan's own check is
      done.
 
@@ -2681,7 +2694,8 @@ id from the description; the gate's own link opens the apply run.
   planned nothing and the apply read it before its jobs showed that. A run whose
   jobs could not be listed also counts as live, and may have published before the
   apply looked. On a pull request that is not a draft, the same apply command
-  again also writes the gate.
+  again (after an automatic apply, `shipmate apply`, which can also apply other
+  environments' pending cells) also writes the gate.
 
 `All applies are done, but the plan runs of this commit could not be read. Comment
 shipmate plan`: the apply run's `summary` job also fails, with `could not
@@ -2691,7 +2705,9 @@ writes the gate without reading those lists.
 For any other description that is not a hold (below), check whether the apply
 run's `summary` reached and passed its `Complete gate if every apply check is done`
 step. A `summary` cancelled after the result comment posted, for example, writes
-no gate. Comment `shipmate apply` again: once the command passes the apply
+no gate. Comment the same apply command again (after an automatic apply,
+`shipmate apply`, which can also apply other environments' pending cells): once the
+command passes the apply
 requirements, its run's `summary` refreshes the gate whenever `review` succeeds and admits the
 run, even when no cell is pending (`CONTRACT.md` §Comment-ops, "The aggregate
 gate").
@@ -2948,8 +2964,9 @@ release).
 | ``stage <key> lists <n> of <m> cells whose `apply` and `save` jobs succeeded``, `cell ... has not ended in its ... job`, or `cell ... ended with no conclusion in its <apply or save> job` | after 2 minutes of re-reads, the earlier stage still showed no finished, successful cell job for each of its cells |
 | `the run attempt's jobs could not be listed`, or `the run attempt's jobs do not list job <id>` | the jobs listing failed or lagged for 2 minutes |
 
-Read the named cell's job log, fix the cause, then comment `shipmate apply`
-again.
+Read the named cell's job log, fix the cause, then comment the same apply
+command again (after an automatic apply, `shipmate apply`, which can also apply other
+environments' pending cells).
 
 ### An apply comment line says a cell waits on another cell
 
@@ -3041,7 +3058,8 @@ The apply run failed in its `review` job, before any wave, and nothing applied.
 The job reads the pull request the dispatch names and refuses unless that pull
 request's current head commit is the dispatched `ref`, compared whole. A push
 landed between the `shipmate apply` comment and the run. Wait for the new head's
-plan, then comment `shipmate apply` again.
+plan, then comment the same command again. An automatic apply needs nothing: the new
+head's plan decides its own apply.
 
 A run refused or cancelled in `review` after it claimed the command posts no
 apply comment and leaves the gate as it was. It posts a `🔴` reply on the pull
@@ -3050,7 +3068,7 @@ before any cell applied` for a refusal, `the apply run was cancelled before it
 posted a result` for a cancel. A run cancelled while it waited in the pull
 request's apply queue, or in `review` before its claim was recorded, posts no
 reply of its own after the cancel; its `queue` job may already have posted a
-waits reply. Comment `shipmate apply` again (`CONTRACT.md` §Outcome reply).
+waits reply. Comment the same command again (`CONTRACT.md` §Outcome reply).
 
 An apply run whose `summary` job was cancelled before it posted, for example
 at a full gate-writer queue for the head, also posts no apply comment, unless a
@@ -3085,7 +3103,9 @@ The same step refuses, also before any wave:
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
   says. A pull request closed without merging applies nothing.
 - **`Pull request #<n> is a draft`.** It was converted to a draft after the
-  comment. Mark it ready for review, then comment the apply again.
+  comment. Mark it ready for review. Then comment the same command again; after an
+  automatic apply, comment `shipmate apply`, which can also apply other environments'
+  pending cells.
 - **`Pull request #<n> comes from a fork`.** See
   §`shipmate applies and unlocks only branches of this repository`.
 - **`Pull request #<n> does not exist in this repository; nothing applies.`**
@@ -3093,9 +3113,10 @@ The same step refuses, also before any wave:
   outcome reply is posted. `shipmate apply` always sends the commenting pull
   request's number, so look for a dispatch that comment-ops did not send.
 - **``Could not read pull request #<n> (gh exited <rc>); nothing applies.
-  Comment `shipmate apply` on the pull request again.``** The read failed for
+  Comment the same command again; after an automatic apply, comment `shipmate apply`,
+  which can also apply other environments' pending cells.``** The read failed for
   another reason, such as a server error. The outcome reply says the review
-  check stopped the run; comment the apply again.
+  check stopped the run; do what the refusal says.
 
 ### `apply aborted: shipmate plan run <m> of this pull request is still <status> after 8 minutes`
 
@@ -3138,7 +3159,8 @@ nothing applied. Each cell is named with the plan run and the pull request its
 check records. Each check records the pull request its plan run planned; two
 open pull requests can share one head commit, and only the newest plan on that
 commit decides which of them may apply. Re-plan on this pull request (push, or
-comment `shipmate plan`), then comment the apply again. A cell whose check
+comment `shipmate plan`), then comment the same apply command again (after an automatic
+apply, `shipmate apply`, which can also apply other environments' pending cells). A cell whose check
 already completed is not compared. The post-merge run does not read the
 record's pull request.
 
@@ -3629,8 +3651,8 @@ Update the branch from the base and push. The push re-plans on the new tree;
 review the plan, then apply again.
 
 A failed read of the pull request or its base tip refuses with ``apply refused:
-could not read the base tip of pull request #<n> (<why>); comment `shipmate
-apply` again.`` A merge conflict refuses with `change detection on the merge of
+could not read the base tip of pull request #<n> (<why>); comment the same
+command again.`` A merge conflict refuses with `change detection on the merge of
 the base into the branch failed: <cause>. Update the branch from the base and
 push.` (§`could not resolve the merge base of the pull request's base`).
 
@@ -3660,7 +3682,8 @@ re-plan, review the plan, then apply again.
 
 ``apply refused: no base branch was read for the pull request, so no plan
 record can be checked against it`` refuses the run before any cell is read.
-Comment `shipmate apply` again.
+Comment the same command again; after an automatic apply, comment `shipmate apply`,
+which can also apply other environments' pending cells.
 
 ### An apply cell refused: ``apply aborted for `<env>` / `<stack>`: ...``
 
@@ -3679,10 +3702,11 @@ reason. On every form it refuses when:
   says.
 - `pull request #<pr> is at <sha>, not at <head>, the head this apply was
   requested for`: a push landed since `detect`. Wait for the new head's plan,
-  then comment `shipmate apply`. Under `auto`, the new head's autoplan
+  then comment the same command again. Under `auto`, the new head's autoplan
   dispatches its own apply; there is nothing to do.
-- `could not confirm <what> (<why>)`: a read failed. Comment `shipmate apply`,
-  or push.
+- `could not confirm <what> (<why>)`: a read failed. Push, or comment the same
+  apply command again (after an automatic apply, `shipmate apply`, which can also apply
+  other environments' pending cells).
 - `the base branch moved from <sha> to <sha> since this apply was detected;
   this cell and every later wave and environment level of this run are not
   applied`: any push to the base branch refuses the wave, whatever the stack,
@@ -3709,11 +3733,15 @@ reason. On every form it refuses when:
   (another digest, or no digest); its review remedy reads
   ``review its plan, then comment `shipmate apply` ``.
 - `the apply reached the wave without its base tip, plan run and plan-text
-  digest`: `detect`'s outputs did not reach the wave. Comment `shipmate apply`.
+  digest`: `detect`'s outputs did not reach the wave. Comment the same command
+  again; after an automatic apply, comment `shipmate apply`, which can also apply other
+  environments' pending cells.
 - `an apply is never re-run (run attempt '<n>')`: an apply run's failed jobs
   were re-run ("Re-run failed jobs"). A re-run's `entry` jobs write no apply
   check and its completion jobs write only successes and held checks, since a later run may have
-  completed those checks already. Comment `shipmate apply`. "Re-run all jobs" reaches this check only when no earlier
+  completed those checks already. Comment the same command again; after an automatic
+  apply, comment `shipmate apply`, which can also apply other environments' pending
+  cells. "Re-run all jobs" reaches this check only when no earlier
   attempt reacted and the claim can pass: the claim failed on its key, its token
   mint or a transient write before its reaction landed, or the run was cancelled
   before `review` claimed. The re-run's claim then owns the comment, and the cell
@@ -4090,13 +4118,13 @@ claim"):
   waiting behind an earlier apply run shows `pending` in the API and claims once
   a runner takes its `review` job, and one cancelled while it waited never claims and posts nothing
   (`CONTRACT.md` §Comment-ops, "One apply run per pull request"); comment
-  `shipmate apply` again.
+  the same command again.
 - 👀 and 🚀: a run owns the command, and its `outcome` job shows why it did not
   answer: skipped (`CONTRACT.md` §Outcome reply lists when), failed at its key
   check or token mint, or green with a `could not post the no-result reply`
   warning. A commented apply whose `review` runner was lost after the 🚀, or
   that was cancelled after the 🚀 and before `review` recorded the claim, skips
-  `outcome` and posts nothing: comment `shipmate apply` again.
+  `outcome` and posts nothing: comment the same command again.
 
 A run whose claim (the `claim` job, or `review` in an apply run) summary says another run of
 this comment owns it planned or applied nothing by design; the run that owns the comment answers. An
@@ -4392,7 +4420,8 @@ finished cell's result is on its apply check.
   enough: `summary` and `save` run under `always()`, which GitHub keeps through it.
   Then follow §The apply step ran and its state is not confirmed for every cell whose
   `apply` job started and whose `save` did not succeed. When there is no such cell,
-  comment the same `shipmate apply` command again.
+  comment the same command again; after an automatic apply, comment `shipmate apply`,
+  which can also apply other environments' pending cells.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
 
@@ -4405,22 +4434,28 @@ The check went back to `queued`, titled with the outcome; the plan summary is un
   `Process completed with exit code <n>.`, or that one when the job left no other. An early
   cell whose stage's release failed reads this way too. `Failed` alone: the
   job left no error annotation, or it could not be read. Fix the cause, then
-  comment `shipmate apply`.
+  comment the same apply command again (after an automatic apply, `shipmate apply`,
+  which can also apply other environments' pending cells).
 - `Cancelled`: the cell's job was cancelled before its apply step ran, by a cancel of the run or by a
   newer apply run of the pull request (§`cancelled an apply run of this pull
-  request waiting at an older head`). Comment `shipmate apply`. Or the job was
+  request waiting at an older head`). Comment the same command again; after an
+  automatic apply, comment `shipmate apply`, which can also apply other environments'
+  pending cells. Or the job was
   cancelled after its apply ended and its state was confirmed: when the
   state moved, the apply you comment then refuses the plan as stale. Re-plan: the
   plan shows what is left.
 - `Not run`: the job listing shows no start of the cell's job: its stage's
   `entry` job failed after release began or before its first step ended, or lost its
   runner after release began, or the run was cancelled before the cell started. Fix what
-  stopped the stage, then comment `shipmate apply`. The listing can miss a job
+  stopped the stage, then comment the same apply command again (after an automatic
+  apply, `shipmate apply`, which can also apply other environments' pending cells). The listing can miss a job
   that started (CONTRACT.md §Apply check lifecycle, Accepted limits): when the
   run's page shows that the cell's `apply` job did start, do not comment, and
   follow [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed).
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
-  `timed_out` or a rejected environment approval. Comment `shipmate apply`.
+  `timed_out` or a rejected environment approval. Comment the same command
+  again; after an automatic apply, comment `shipmate apply`, which can also apply other
+  environments' pending cells.
 
 CONTRACT.md §Apply check lifecycle states what each stage outcome writes. For a
 check left `in_progress` because a re-run writes only `success` and held
@@ -4583,8 +4618,8 @@ those two lines. The causes are those under
 
 - A short or moving listing, a repeated row, a row with no id, or an unreadable
   row: re-run the post-merge run. For `lock`, `entry`, `save` or an apply's
-  `detect` comment the same apply command again (`shipmate apply <env>` after an
-  automatic apply), because an apply's cells refuse a re-run; for an unlock's `detect`
+  `detect` comment the same apply command again (after an automatic
+  apply, `shipmate apply`, which can also apply other environments' pending cells), because an apply's cells refuse a re-run; for an unlock's `detect`
   comment the unlock again. For `complete` see below.
 - Past 50 pages on an open pull request's head: push a commit to plan a new
   head.
@@ -4746,14 +4781,18 @@ A `shipmate apply` reads the App apply checks of the cells it would apply (an
 `auto` run also those it holds as attempted) the same way the post-merge run
 reads those of the cells the merge left unapplied, and refuses the whole run
 with `apply refused:` and the sentences of §A post-merge run refused an apply
-check another run holds in progress, ending ``re-run `shipmate apply` `` where
+check another run holds in progress, ending ``comment the same apply command
+again (after an automatic apply, `shipmate apply`, which can also apply other
+environments' pending cells)`` where
 the post-merge run's end `re-run this post-merge run, which reports each cell
 still not applied`. Two differ: a live run ends
-``Wait for it to end, then re-run `shipmate apply`.``, and an ended run that may
+``Wait for it to end, then comment the same apply command again (after an automatic
+apply, `shipmate apply`, which can also apply other environments' pending cells).``, and an ended run that may
 have applied the cell with its state not confirmed reads
 ``<cells> may have been applied by run <id> and their state is not confirmed; follow docs/troubleshooting.md section The apply step ran and its state is not confirmed, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.``
-Follow the same table, with `shipmate apply` in place of a post-merge re-run:
-before a merge, a returned check applies on the next `shipmate apply`. A
+Follow the same table, with the same apply command (after an automatic apply,
+`shipmate apply`, which can also apply other environments' pending cells) in place of a
+post-merge re-run: before a merge, that command applies a returned check. A
 cell whose holding run ended without applying it applies on a bare or targeted
 `shipmate apply`; an `auto` run holds it instead when that check is the cell's
 newest and the run would otherwise apply it, and under a newer autoplan
@@ -4814,7 +4853,8 @@ which says when to return it. On a merged head, leave that check alone.
    next apply applies the cell from it. When the change is already applied
    and the state holds it, complete that newer check the same way too; when the
    cell should be applied again, leave it queued.
-5. Before the merge, comment `shipmate apply` to start the apply again. After
+5. Before the merge, comment the same apply command again (after an automatic apply,
+   `shipmate apply`, which can also apply other environments' pending cells). After
    the merge, a returned check stays open and the post-merge run refuses it:
    recover the cell as
    [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
