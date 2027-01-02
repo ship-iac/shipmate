@@ -241,7 +241,9 @@ _MINT_INPUTS = {
         actions="read",
     ),
     ("actions/drift-pulls/action.yml", "plantoken"): _composite(actions="write"),
-    ("actions/gate-refresh/action.yml", "token"): _composite(checks="read", statuses="write"),
+    ("actions/gate-refresh/action.yml", "token"): _composite(
+        checks="read", statuses="write", actions="read"
+    ),
     ("actions/lock-acquire/action.yml", "token"): _composite(
         contents="write", checks="read", pull_requests="read"
     ),

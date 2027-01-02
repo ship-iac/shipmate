@@ -354,9 +354,9 @@ A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment
 `shipmate plan`, which plans a draft; applies still refuse a draft.
 
-Comment `shipmate apply`. It applies the reviewed plans, completes the apply checks and turns the
-gate green; where an environment has required reviewers, approve its deployment when the apply
-waits. A bare `shipmate apply` skips an environment with `apply_mode: targeted`; apply it with
+Comment `shipmate apply`. It applies the reviewed plans and completes the apply checks; where an
+environment has required reviewers, approve its deployment when the apply waits. A bare
+`shipmate apply` skips an environment with `apply_mode: targeted`; apply it with
 `shipmate apply <env>` ([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops). An approving review is
 needed only when a ruleset requires one, which onboard's gate-only ruleset does not;
 [`branch-protection.md`](branch-protection.md) §Reproducible ruleset adds that rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](../CONTRACT.md)

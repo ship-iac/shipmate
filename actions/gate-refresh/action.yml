@@ -1,8 +1,11 @@
 name: shipmate gate-refresh
 description: >-
-  Write the shipmate / gate commit status on a head through scripts/gate-status: green it once
-  every apply check is done, write this run's `pending` publish hold (`mode: publishing`), write
-  a hold, or turn this run's `pending` publish hold `failure`.
+  Write the shipmate / gate commit status on a head through scripts/gate-status: this run's
+  `pending` publish hold (`mode: publishing`), a hold, or this run's `pending` publish hold turned
+  `failure`. With none of those inputs set it is an apply's write, once every apply check is done:
+  `success`, or `pending` while a plan run of the head or of pr-number is live, or when those runs
+  cannot be read, which also fails the step. A hold stands and fails the step; an already green
+  gate stays green.
 inputs:
   head-sha:
     description: PR head SHA carrying the apply checks and the gate.
@@ -18,20 +21,26 @@ inputs:
       `publishing` writes this run's `pending` publish hold unless a newer plan run holds the
       gate, and then writes nothing. It may not be set with hold-description or end-description;
       any other non-empty value refuses. Empty: hold-description or end-description selects the
-      write, else a refresh.
+      write, else an apply's write.
+    required: false
+    default: ""
+  pr-number:
+    description: >-
+      The pull request whose `shipmate plan` runs an apply's write looks for. Required for that
+      write; every other write ignores it.
     required: false
     default: ""
   hold-description:
     description: >-
-      Writes a `failure` gate with this description instead of a refresh; leads with the
+      Writes a `failure` gate with this description instead of an apply's write; leads with the
       recovery, since the statuses API keeps 140 characters.
     required: false
     default: ""
   end-description:
     description: >-
-      Writes a `failure` gate with this description instead of a refresh, only when the newest
-      gate is this run's `pending` publish hold; otherwise writes nothing. May not be set with
-      any other mode input. Leads with the recovery, as hold-description does.
+      Writes a `failure` gate with this description instead of an apply's write, only when the
+      newest gate is this run's `pending` publish hold; otherwise writes nothing. May not be set
+      with any other mode input. Leads with the recovery, as hold-description does.
     required: false
     default: ""
 runs:
@@ -50,6 +59,7 @@ runs:
         private-key: ${{ inputs.private-key }}
         permission-checks: read
         permission-statuses: write
+        permission-actions: read
 
     - name: Write the gate
       shell: bash
@@ -57,6 +67,7 @@ runs:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         HEAD_SHA: ${{ inputs.head-sha }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
+        PR_NUMBER: ${{ inputs.pr-number }}
         MODE: ${{ inputs.mode }}
         HOLD_DESCRIPTION: ${{ inputs.hold-description }}
         END_DESCRIPTION: ${{ inputs.end-description }}
@@ -92,9 +103,13 @@ runs:
           if [ "$rc" != 0 ]; then exit "$rc"; fi
           python3 "$gate_status" publishing "$HEAD_SHA"
         else
+          if [ -z "$PR_NUMBER" ]; then
+            echo "::error::pr-number must be set when mode, hold-description and end-description are empty"
+            exit 1
+          fi
           rc=0
-          out=$(python3 "$gate_status" refresh "$HEAD_SHA") || rc=$?
-          # Exit 3 is gate-status' hold: this refresh was due and is refused, so the step fails.
+          out=$(python3 "$gate_status" settle "$HEAD_SHA" "$PR_NUMBER") || rc=$?
+          # Exit 3 is gate-status' hold: this write was due and is refused, so the step fails.
           if [ "$rc" = 3 ]; then
             echo "::error::$out"
             exit 1

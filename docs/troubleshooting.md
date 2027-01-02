@@ -2664,11 +2664,35 @@ therefore holds the gate indefinitely. GitHub has no way to delete a check run, 
 new head SHA: push a commit, and the plan run re-creates only the checks that
 exist now.
 
-**The gate is pending over apply checks that are all done.** An apply run's
-`summary` cancelled after the result comment posted, its own or a one-cell
-run's `save`'s, refreshes no gate.
-Comment `shipmate apply` again: once the command passes the apply requirements,
-its run's `summary` refreshes the gate whenever `review` succeeds and admits the
+**The gate is pending over apply checks that are all done.** When an apply
+found a live plan run or could not read the run lists, the description says so.
+
+`All applies are done. Plan run <id> was still running. If it ended and this is
+still pending, comment shipmate plan`: a plan run of the commit or of the pull request
+was live when the apply looked. Open `actions/runs/<id>` in the repository, with the
+id from the description; the gate's own link opens the apply run.
+
+- It still runs: wait. It writes the gate when it publishes.
+- It waits for an environment approval: approve it, or cancel the run and
+  comment `shipmate plan`.
+- It ended and the gate is still `pending`: comment `shipmate plan`. For
+  example, the run was cancelled or lost its runner before it wrote the gate, the
+  pull request was a draft, or the run was a title edit or a ready click that
+  planned nothing and the apply read it before its jobs showed that. A run whose
+  jobs could not be listed also counts as live, and may have published before the
+  apply looked. On a pull request that is not a draft, the same apply command
+  again also writes the gate.
+
+`All applies are done, but the plan runs of this commit could not be read. Comment
+shipmate plan`: the apply run's `summary` job also fails, with `could not
+read <lists>; the gate of <sha> is pending. Comment shipmate plan`. A plan
+writes the gate without reading those lists.
+
+For any other description that is not a hold (below), check whether the apply
+run's `summary` reached and passed its `Complete gate if every apply check is done`
+step. A `summary` cancelled after the result comment posted, for example, writes
+no gate. Comment `shipmate apply` again: once the command passes the apply
+requirements, its run's `summary` refreshes the gate whenever `review` succeeds and admits the
 run, even when no cell is pending (`CONTRACT.md` §Comment-ops, "The aggregate
 gate").
 
@@ -3931,7 +3955,7 @@ far more.
 to re-plan`: this plan run had nothing of its own to apply (zero cells, or only
 no-change cells), but an apply check an earlier plan run of the head published
 is still open, so the gate would green over a change nobody applies. A later
-refresh greens it once those checks are done; otherwise push a commit, whose plan
+refresh can green it once those checks are done; otherwise push a commit, whose plan
 publishes the head's checks afresh. `could not read this head's apply
 checks; push a commit to re-plan` is the same hold when the listing failed.
 
@@ -4471,13 +4495,14 @@ wait.
 
 - The writes that wait: completing an apply check, creating one in a plan
   run, and every gate write (`post`, `hold`, `publishing`, `end`,
-  `refresh`), and every cell lock write, which reads its refs back
+  `refresh`, `settle`), and every cell lock write, which reads its refs back
   after the wait. Other API calls do not wait.
 - The process shares three waits across all its writes; an acquisition's
   cleanup may spend one more. With no wait left, the next rate-limited write
-  fails like any failed write: a gate write leaves the gate pending or held, and
-  a lock write refuses with gh's text unless its refs show it applied. Re-run the
-  job, but after a refused lock write of an apply comment the same
+  fails like any failed write. After a failed gate write the gate keeps the last
+  write GitHub accepted, which can be green: read it before you choose the
+  recovery. A lock write refuses with gh's text unless its refs show it applied.
+  Re-run the job, but after a refused lock write of an apply comment the same
   apply command again (after an automatic apply, `shipmate apply`,
   which can also apply other environments' pending cells): an
   apply's cells refuse a re-run. The exception is the plan run's `refresh` after its
@@ -4485,7 +4510,7 @@ wait.
   of <sha>`, below).
 - Before retrying, the plan run's apply-check creation and final gate
   write read the gate again and stop without writing when a newer plan run
-  holds it; a `refresh` stops when any hold stands.
+  holds it; a `refresh` or a `settle` stops when any hold stands.
 - `hold`, `publishing` and `end` re-post after a wait with no re-check: a hold
   can overwrite a newer run's gate (a re-plan clears it).
 
@@ -4529,6 +4554,12 @@ conclusion` and no warning before it: a row it cannot attribute or read could be
 the newest of its name. Re-run the job.
 
 The gate keeps the state it had until a refresh succeeds.
+
+An apply run's gate write also lists the plan runs of the commit and the pull
+request. When it finds no live plan run and cannot read a list whole, it writes
+the gate `pending` and fails the step with `could not read <lists>; the
+gate of <sha> is pending. Comment shipmate plan`
+([`shipmate / gate` never goes green](#shipmate--gate-never-goes-green)).
 
 A refresh with a `SHIPMATE_APP_ID` that is not a decimal id prints only
 `SHIPMATE_APP_ID must be the shipmate App's decimal id (got: <value>); see

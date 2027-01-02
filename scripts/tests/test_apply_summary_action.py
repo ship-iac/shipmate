@@ -172,6 +172,7 @@ _GATE_REFRESH = {
     "if": "${{ !cancelled() }}",
     "uses": "$/actions/gate-refresh",
     "with": {
+        "pr-number": "${{ inputs.pr_number }}",
         "head-sha": "${{ inputs.ref }}",
         "app-id": "${{ vars.SHIPMATE_APP_ID }}",
         "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
@@ -182,7 +183,8 @@ _GATE_REFRESH = {
 def test_the_gate_refreshes_after_a_failed_comment():
     """`!cancelled()`: a failed comment step still refreshes the gate, where an implicit
     `success()` skips it, and `always()` would refresh it after a run cancel.
-    Mutations: drop the `if:`; `always()` for `!cancelled()` -- each red."""
+    Mutations: drop the `if:`; `always()` for `!cancelled()`; drop `pr-number`; pass
+    `github.event.inputs.pr_number` as it -- each red."""
     assert _summary_job_step(_GATE_REFRESH["name"]) == _GATE_REFRESH
 
 

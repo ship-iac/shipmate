@@ -340,7 +340,8 @@ mints a token requesting the manifest's whole set and reports that mint failing
 on any missing permission. A scope that the token mint of the plan run's `summary` requests stops
 every plan run writing apply checks or a `shipmate / gate` status.
 `shipmate unlock <env> --evict`'s mint requests `actions: read`, to list the
-lock holders' live runs; the manifest's `actions: write` covers it.
+lock holders' live runs, and `actions/gate-refresh`'s does, to list the plan runs;
+the manifest's `actions: write` covers both.
 
 ## Key-exposure boundary
 
