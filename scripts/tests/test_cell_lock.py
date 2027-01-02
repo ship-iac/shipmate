@@ -4312,7 +4312,12 @@ BASE_DIGEST = "0d6e4079"
 COMMANDED = {"SHIPMATE_BASE_SHA": BASE, "SHIPMATE_PLAN_RUN_ID": RUN, "SHIPMATE_PLAN_SHA256": DIGEST}
 AUTO = {**COMMANDED, "SHIPMATE_AUTO": "true", "SHIPMATE_PROVENANCE_RUN": RUN}
 COMMENT = "comment `shipmate apply` on the pull request"
-RETRY = f"push, or {COMMENT}"
+#: Hand-written, never read from a script.
+AGAIN = (
+    "comment the same apply command again (after an automatic apply, `shipmate apply`, which can "
+    "also apply other environments' pending cells)"
+)
+RETRY = f"push, or {AGAIN}"
 WHERE = "apply aborted for `dev` / `stacks/auth`:"
 
 
@@ -4454,7 +4459,7 @@ def test_verify_refuses_a_cell_our_pull_request_does_not_hold(
         gh.on(commit_read(OLD), commit(OLD, msg))
     assert _verify_refusal(monkeypatch, tmp_path, gh) == (
         f"::error::{WHERE} pull request #7 no longer holds its "
-        f"cell lock ({holder}); comment `shipmate apply` again to lock it or name its holder"
+        f"cell lock ({holder}); {AGAIN} to lock it or name its holder"
     )
 
 
@@ -4595,8 +4600,7 @@ def test_verify_refuses_a_later_run_attempt_before_any_read(monkeypatch, tmp_pat
     compare `int(attempt) > 1` (the `""`, `1x` and unset rows raise `ValueError`)."""
     env = {**auto, "GITHUB_RUN_ATTEMPT": attempt}
     assert _verify_refusal(monkeypatch, tmp_path, Gh(), env) == (
-        f"::error::{WHERE} an apply is never re-run (run attempt "
-        f"{(attempt or '')!r}): comment `shipmate apply`"
+        f"::error::{WHERE} an apply is never re-run (run attempt {(attempt or '')!r}): {AGAIN}"
     )
 
 
@@ -5127,7 +5131,8 @@ def test_verify_names_a_failed_lock_ref_read_on_one_line_after_its_retries(
     assert _verify_refusal(monkeypatch, tmp_path, gh) == (
         "::error::apply aborted for `dev` / `stacks/auth`: could not confirm pull request #7 "
         "holds its cell lock (command failed (1): gh api | HTTP 502); push, or comment "
-        "`shipmate apply` on the pull request"
+        "the same apply command again (after an automatic apply, `shipmate apply`, which can also "
+        "apply other environments' pending cells)"
     )
     assert sleeps == [2, 5]
 

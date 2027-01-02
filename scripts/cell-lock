@@ -89,6 +89,7 @@ from _shipmate import (
     ENV_NAME_RULE,
     RATE_LIMIT_WAIT,
     READ_ERRORS,
+    REAPPLY,
     REASON_CAP,
     SHIPMATE_WORKFLOW,
     Refused,
@@ -1457,7 +1458,7 @@ def _why(exc):
 
 
 _COMMENT = "comment `shipmate apply` on the pull request"
-_RETRY = f"push, or {_COMMENT}"
+_RETRY = f"push, or {REAPPLY}"
 
 
 def _confirm(where, what, read):
@@ -1491,7 +1492,7 @@ def _verify_lock(repo, pr, env, stack, where, run):
     holder = "the cell is not locked" if held is None else f"it is locked by {lock_who(held.pr)}"
     raise SystemExit(
         f"::error::apply aborted for {where}: pull request #{pr} no longer holds its cell lock "
-        f"({holder}); comment `shipmate apply` again to lock it or name its holder"
+        f"({holder}); {REAPPLY} to lock it or name its holder"
     )
 
 
@@ -1697,7 +1698,7 @@ def _verify_cmd(repo, pr, run):
     if attempt != "1":
         raise SystemExit(
             f"::error::apply aborted for {where}: an apply is never re-run (run attempt "
-            f"{attempt!r}): comment `shipmate apply`"
+            f"{attempt!r}): {REAPPLY}"
         )
     _verify_lock(repo, pr, env, stack, where, run)
     pull = _verify_pull(repo, pr, head, where, run)

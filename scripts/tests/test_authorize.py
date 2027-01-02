@@ -23,8 +23,8 @@ NO_PLAN_REASON = (
     "no reviewed plan for the current PR head: no apply check on it names a plan run. If "
     "`shipmate / gate` is red, or pending with a description naming a plan run that has ended, "
     "its description says why; if it is green, there is nothing to apply; otherwise wait for "
-    "this head's plan run, or start one (comment `shipmate plan` or push), then `shipmate apply` "
-    "again."
+    "this head's plan run, or start one (comment `shipmate plan` or push), then comment the "
+    "same apply command again."
 )
 EXEMPT_DEV = frozenset({"dev-eu"})
 #: The refusal an apply on a draft gets, hand-written: it is the sentence a
@@ -141,17 +141,21 @@ def test_review_decision_unknown_value_fails_closed():
 def test_review_decision_review_required_rejected():
     ok, reason = _decide(review_decision="REVIEW_REQUIRED")
     assert not ok
-    assert "review is required" in reason
-    assert "shipmate apply" in reason
+    assert reason == (
+        "not authorized: PR review is required by the branch ruleset and has not been satisfied; "
+        "obtain the required approving review(s), then comment the same command again."
+    )
 
 
 def test_review_decision_changes_requested_rejected():
     ok, reason = _decide(review_decision="CHANGES_REQUESTED")
     assert not ok
-    assert "changes were requested" in reason
     # The unblock path must not dead-end a sole maintainer, who cannot self-approve, so
     # dismissing the review is named as an option.
-    assert "dismiss" in reason
+    assert reason == (
+        "not authorized: changes were requested on this PR; resolve them and get a fresh "
+        "approval (or dismiss the review), then comment the same command again."
+    )
 
 
 def test_review_reject_reasons_are_distinct():
@@ -365,8 +369,8 @@ def test_unlisted_env_reason_names_the_setting():
     assert reason == (
         "not authorized: PR review is required by the branch ruleset and has not been "
         "satisfied, and `environments.prod-eu.review` is not `false` in "
-        "`.github/shipmate-config.yml`; obtain the required approving review(s), then re-run "
-        "`shipmate apply`."
+        "`.github/shipmate-config.yml`; obtain the required approving review(s), then comment "
+        "the same command again."
     )
 
 
@@ -378,7 +382,7 @@ def test_empty_list_keeps_todays_review_required_message(environment):
     assert reason == (
         "not authorized: PR review is required by the branch ruleset and "
         "has not been satisfied; obtain the required approving review(s), "
-        "then re-run `shipmate apply`."
+        "then comment the same command again."
     )
 
 
@@ -420,8 +424,8 @@ def test_main_reads_exempt_envs_and_environment(tmp_path, monkeypatch):
     assert (
         "reason=not authorized: PR review is required by the branch ruleset and has not been "
         "satisfied, and `environments.prod-eu.review` is not `false` in "
-        "`.github/shipmate-config.yml`; obtain the required approving review(s), then re-run "
-        "`shipmate apply`."
+        "`.github/shipmate-config.yml`; obtain the required approving review(s), then comment "
+        "the same command again."
     ) in text.splitlines()
     assert "environment=prod-eu" in text.splitlines()
 
@@ -769,9 +773,9 @@ def test_permission_reason_names_the_given_subject_and_retry():
 
 @pytest.mark.parametrize("state", ["unknown", ""])
 def test_a_mergeability_still_computing_keeps_the_commenters_remedy_by_default(state):
-    """Only `apply-detect`'s auto form passes `retry`. Mutation: `, then re-run` for ` and
-    re-run` in `_ready_reason` -- red."""
+    """Only `apply-detect`'s auto form passes `retry`. Mutation: `, then comment` for ` and
+    comment` in `_ready_reason` -- red."""
     assert az._ready_reason({**PR_OK, "mergeable": None, "mergeable_state": state}) == (
-        "GitHub is still computing this PR's mergeability; wait a moment and re-run "
-        "`shipmate apply`."
+        "GitHub is still computing this PR's mergeability; wait a moment and comment the "
+        "same command again."
     )

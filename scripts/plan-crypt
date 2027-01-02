@@ -31,7 +31,7 @@ import secrets
 import subprocess
 import sys
 
-from _shipmate import run_annotated
+from _shipmate import REAPPLY, run_annotated
 
 MAGIC = b"shipmate-crypt-v1\n"
 SALT_LEN = 16
@@ -135,13 +135,6 @@ def encrypt(path):
     _replace(path, sealed, failure)
 
 
-#: The same command, since a bare apply can select more environments than a targeted one did.
-_REAPPLY = (
-    "comment the same apply command again (after an automatic apply, `shipmate apply`, which can "
-    "also apply other environments' pending cells)"
-)
-
-
 def decrypt(path):
     """Decrypt a plan artifact in place, or refuse before tofu can read it.
 
@@ -157,7 +150,7 @@ def decrypt(path):
     except OSError as exc:
         raise SystemExit(
             f"::error::plan artifact `{path}` cannot be read. Nothing was applied. For a disk "
-            f"failure on the runner, {_REAPPLY}: the refusal comes before any apply step, and "
+            f"failure on the runner, {REAPPLY}: the refusal comes before any apply step, and "
             f"an apply job is never re-run. Error: {exc}"
         ) from None
     unauthenticated = (
@@ -176,7 +169,7 @@ def decrypt(path):
     failure = (
         f"::error::plan artifact `{path}` could not be decrypted: openssl or the disk failed "
         "on the runner. Nothing was applied. Fix a self-hosted runner's openssl or disk, then "
-        f"{_REAPPLY}; on a hosted runner the new job clears a transient disk failure."
+        f"{REAPPLY}; on a hosted runner the new job clears a transient disk failure."
     )
     _replace(path, lambda: _openssl(body, enc_key, decrypt=True), failure)
 

@@ -828,7 +828,7 @@ def test_a_refused_targeted_apply_writes_the_refusal_output_whole(monkeypatch, t
     assert exc_info.value.code == 1
     assert out.read_text(encoding="utf-8") == (
         "refusal=not authorized: changes were requested on this PR; resolve them and get a "
-        "fresh approval (or dismiss the review), then re-run `shipmate apply`.\n"
+        "fresh approval (or dismiss the review), then comment the same command again.\n"
         "refused_by_rule=true\n"
     )
 
@@ -1688,7 +1688,7 @@ def test_a_failed_base_read_refuses_a_targeted_apply(monkeypatch, tmp_path, pull
         ad.main()
     assert e.value.code == (
         f"::error::apply refused: could not read the base tip of pull request #8 ({why}); "
-        "comment `shipmate apply` again."
+        "comment the same command again."
     )
 
 
@@ -2052,7 +2052,7 @@ def test_an_unreviewed_targeted_apply_refuses_without_listing_plan_runs(monkeypa
     )
     assert _refused(out) == (
         "refusal=not authorized: changes were requested on this PR; resolve them and get a "
-        "fresh approval (or dismiss the review), then re-run `shipmate apply`.\n"
+        "fresh approval (or dismiss the review), then comment the same command again.\n"
         "refused_by_rule=true\n"
     )
     assert urls == []

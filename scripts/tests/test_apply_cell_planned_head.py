@@ -14,10 +14,9 @@ apply names its cause instead of reporting a bare failure.
 An absent record is refused too, not tolerated: there is nothing to compare.
 """
 
-import ast
 import os
 
-from _loader import SCRIPTS, action_steps, bash_only, run_step, step_by
+from _loader import action_steps, bash_only, load_script, run_step, step_by
 
 # Any 40-char lowercase hex will do; these only ever meet each other.
 _PLANNED = "a" * 40
@@ -33,15 +32,8 @@ def _index_of(step_id):
 
 
 def _failsafe_env_keys():
-    """The env-var names of `scripts/apply-cell-summary`'s FAILSAFES list, in order, read via
-    ast.literal_eval: a parsed value, not file text."""
-    source = (SCRIPTS / "apply-cell-summary").read_text(encoding="utf-8")
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == "FAILSAFES" for t in node.targets
-        ):
-            return [env_key for env_key, _message in ast.literal_eval(node.value)]
-    raise AssertionError("no FAILSAFES assignment found in scripts/apply-cell-summary")
+    """The env-var names of `scripts/apply-cell-summary`'s FAILSAFES list, in order."""
+    return [env_key for env_key, _message in load_script("apply-cell-summary").FAILSAFES]
 
 
 def test_verification_sits_between_the_download_and_the_decrypt():
