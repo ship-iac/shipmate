@@ -2941,9 +2941,8 @@ workflow-run boundary:
     no apply comment, so its results and its waiting cells show only in the run
     itself. The head's gate keeps its last
     write until its next writer: a plan run writes the gate from its plan;
-    an apply `summary` refreshes it: once every apply check is done it writes
-    `success`, or `pending` while a plan run is live (the table below), and
-    otherwise leaves it as it is. It fails the run over a hold. It also
+    an apply `summary` writes it once every apply check is done, as the table
+    below says, and otherwise leaves it as it is. It fails the run over a hold. It also
     fails the run, writing nothing, when it cannot read the head's App check runs
     whole: the listing is still short of its `total_count` or still repeats a row
     after two more reads, lists a row with no id, or runs past 50 pages, or
@@ -2977,15 +2976,18 @@ workflow-run boundary:
 
   | It finds | Gate | Apply run |
   | --- | --- | --- |
-  | no live plan run | `success` | as its cells ended |
+  | both lists read whole, no live plan run | `success` | as its cells ended |
   | a live plan run, whether or not it could read both lists | `pending`, `All applies are done. Plan run <id> was still running. If it ended and this is still pending, comment shipmate plan` | as its cells ended, with a notice of the same text |
   | no live plan run, and a list it could not read whole | `pending`, `All applies are done, but the plan runs of this commit could not be read. Comment shipmate plan` | fails, with an error that names the list |
 
   A plan run that GitHub lists when the apply looks is live until it ends, unless its
   jobs show that it has published or plans nothing (a title edit, a closed pull
-  request, a ready click that defers). The apply does not wait for it. Neither
-  text is a hold: a later plan or apply run replaces it. When none does, comment
-  `shipmate plan` (`docs/troubleshooting.md` §`shipmate / gate` never goes green).
+  request, a ready click that defers). It does not count either when a newer plan
+  run of the commit has already held the gate: it is superseded and stops before its
+  final gate write, for example the re-run of an automatic plan after a
+  `shipmate plan`. The apply does not wait for a live run. Neither text is a hold: a
+  later plan or apply run replaces it. When none does, comment `shipmate plan`
+  (`docs/troubleshooting.md` §`shipmate / gate` never goes green).
 
   The gate can still be `success` while a plan of the commit runs:
 
@@ -3955,9 +3957,10 @@ Its plan publishes that no `auto` environment changed (§Post-plan topology,
 conditions of any pull request (§Environment table). Reviews, cell locks and the gate
 work as on any pull request.
 
-**Close.** The plan or apply run that turns its gate `success` closes it and
-comments ``Closed: this pull request has nothing left to apply for `<env>`.`` The
-run closes it only when all of these hold, and otherwise leaves it open:
+**Close.** The plan or apply run that turns its gate `success` can close it, with
+the comment ``Closed: this pull request has nothing left to apply for `<env>`.`` The
+run closes it only when its close step succeeds and all of these hold, and
+otherwise leaves it open:
 
 - this is the run's first attempt;
 - the pull request is open at the head the run wrote the gate for;

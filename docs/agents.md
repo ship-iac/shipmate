@@ -76,7 +76,7 @@ A plan longer than 65,535 bytes is cut there, and ends with a link to the plan r
 | On the head commit | Meaning | Next |
 | --- | --- | --- |
 | No gate from the App | No plan run has published on this commit | Look at the newest shipmate run |
-| Gate `pending`, description names a plan run | That run is publishing, still ran when the applies ended, or ended before it finished | Wait while it runs. If it ended, comment `shipmate plan` |
+| Gate `pending`, description names a plan run | That run is publishing, was running when the apply looked, or ended before it published | Wait while it runs. If it ended, comment `shipmate plan` |
 | Gate `pending`, description says `behind` | The base branch changed the same stack, or conflicts | Update the branch, unless that push can start an `auto` apply no person allowed |
 | Gate `pending`, description says the pull request was a draft | Nothing was planned | Comment `shipmate plan` |
 | Gate `pending`, description says `push a commit to re-plan` | An earlier plan's checks are open or unreadable | Push a commit, with the same limit |
