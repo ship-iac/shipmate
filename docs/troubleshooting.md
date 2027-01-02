@@ -4558,9 +4558,9 @@ the newest of its name. Re-run the job.
 
 The gate keeps the state it had until a refresh succeeds.
 
-An apply run's gate write also lists the plan runs of the commit and the pull
-request. When it finds no live plan run and cannot read a list whole, it writes
-the gate `pending` and fails the step with `could not read <lists>; the
+Once every apply check is done, an apply run's gate write also lists the plan runs
+of the commit and the pull request, unless the gate is already green. When no hold stands and it finds no live plan run but cannot read a list
+whole, it writes the gate `pending` and fails the step with `could not read <lists>; the
 gate of <sha> is pending. Comment shipmate plan`
 ([`shipmate / gate` never goes green](#shipmate--gate-never-goes-green)).
 
