@@ -8,6 +8,20 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.77.1] — 2027-01-02
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.77.1` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no manual re-plan.
+
+### Changed
+
+- **Error texts tell you to comment the same apply command again.** They named the bare `shipmate apply`, also after `shipmate apply <env>`. The bare command skips an environment with `apply_mode: targeted` and can apply others. After an automatic apply there is no command to repeat, and the text names `shipmate apply` (`docs/troubleshooting.md` §Repeat an apply).
+- **The engine's AWS credentials step moves to `aws-actions/configure-aws-credentials` v6.3.3.** The `docs/hardening.md` allowed-actions pattern already covers it.
+
+### Fixed
+
+- **An apply no longer turns `shipmate / gate` green while it finds a live plan run of the same commit.** With auto-merge on, GitHub could merge before that plan was known. The gate stays `pending` and names the run, and that plan writes the gate when it publishes. When the run ended and the gate is still `pending`, comment `shipmate plan`. When the apply cannot read the plan runs, the gate stays `pending` and the `summary` job fails. `CONTRACT.md` §Comment-ops lists the cases that stay open.
+- **A plan hold that an apply or a plan has read keeps the gate closed when the next read fails.** A retried write could turn the gate green over it.
+
 ## [0.77.0] — 2027-01-01
 
 Tags `b3282b6`.
