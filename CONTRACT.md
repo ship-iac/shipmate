@@ -2954,9 +2954,9 @@ workflow-run boundary:
     commit to plan a new head (`docs/troubleshooting.md` §`could not refresh the gate
     of <sha>`). Its waiting cells keep their apply checks pending, so no refresh
     greens the gate until they apply. An apply `summary` cancelled after the result
-    comment posted, its own or a one-cell run's `save`'s, refreshes no gate: the gate
-    keeps its last write until the next refresh, and `outcome` ends the `shipmate /
-    apply run` check (§Apply run check) and skips its reply when the `posted` output
+    comment posted, its own or a one-cell run's `save`'s, and before the gate write
+    refreshes no gate: the gate keeps its last write until the next refresh, and
+    `outcome` ends the `shipmate / apply run` check (§Apply run check) and skips its reply when the `posted` output
     reached it; when `save`'s POST landed but `posted` did not arrive (a lost
     response, a lost runner, the step's timeout), `outcome` can still post its reply
     beside the result comment. To refresh the gate,
@@ -3272,10 +3272,10 @@ re-plan. If #<n> has already merged or closed, comment `shipmate unlock <env>
 --evict` once #<n>'s apply and auto runs have ended ``), and no cell
 applies.
 This is the one case in which a locked cell stops the pull request's other cells.
-[Repeat the apply](docs/troubleshooting.md#repeat-an-apply): its
-`detect` leaves that cell pending and the rest apply. "Re-run all jobs" of a commented apply applies
-nothing: its claim finds the comment taken (§Comment-ops, "Reactions and the
-comment claim"). "Re-run failed jobs" does
+[Repeat the apply](docs/troubleshooting.md#repeat-an-apply): the new run leaves that
+cell pending and applies the cells that do not depend on it and may apply.
+"Re-run all jobs" of a commented apply applies nothing: its claim finds the comment
+taken (§Comment-ops, "Reactions and the comment claim"). "Re-run failed jobs" does
 not re-run `detect`, so its `lock` job tries the same cells again; on a one-lane
 run the re-run `entry` takes no lock, and every cell refuses at its pre-apply check.
 
@@ -3604,7 +3604,8 @@ counted newer plan's, ends
   when that run is a ready-for-review run whose jobs show it deferred, running
   or completed `success`, the newest earlier run it deferred to; that run's
   `event` must also be `pull_request_target` and its `head_sha` the head. Cells of
-  different plan runs refuse: ``auto apply refused: the cells to apply record
+  different plan runs refuse, for two runs with
+  ``auto apply refused: the cells to apply record
   different plan runs (plan run <n>: <cells>; plan run <m>: <cells>), so no one
   autoplan planned them all. Comment `shipmate apply` on the pull request to apply
   it.`` A
@@ -3982,14 +3983,15 @@ work as on any pull request.
 
 **Close.** The plan or apply run that turns its gate `success` can close it, with
 the comment ``Closed: this pull request has nothing left to apply for `<env>`.`` The
-run closes it only when its close step succeeds and all of these hold, and
-otherwise leaves it open:
+run tries to close it only when all of these hold, and otherwise leaves it open:
 
 - this is the run's first attempt;
 - the pull request is open at the head the run wrote the gate for;
 - the newest `shipmate / gate` on that head is `success`, written by this run;
 - no other apply run the App dispatched for it is live, and its runs could all be
   listed.
+
+A failure after the close can leave the pull request closed without its comment.
 
 A later plan of it, such as the run an apply found live or a `shipmate plan`, can
 close one left open under the same conditions. The next sweep that plans a cell dispatches

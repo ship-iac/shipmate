@@ -117,7 +117,7 @@ def _outdated(observed, head):
     """Whether the pending plan of `head` no longer matches what the sweep saw, or is too old."""
     unfinished, age = head["unfinished"], head["plan_age_days"]
     return (
-        # Every check is done under a pending gate: the last gate write failed or found a live plan.
+        # Every check is done but the gate is still pending: plan again.
         not unfinished
         or any(c["drifted"] != (c["stack"] in unfinished) for c in observed)
         or age is None

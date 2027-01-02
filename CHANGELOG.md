@@ -19,7 +19,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.77.1` in a pull request
 
 ### Fixed
 
-- **An apply no longer turns `shipmate / gate` green while it finds a live plan run of the same commit.** With auto-merge on, GitHub could merge before that plan was known. The gate stays `pending` and names the run, and that plan writes the gate when it publishes. When the run ended and the gate is still `pending`, comment `shipmate plan`. When the apply cannot read the plan runs, the gate stays `pending` and the `summary` job fails. `CONTRACT.md` §Comment-ops lists the cases that stay open.
+- **An apply no longer turns `shipmate / gate` green while it finds a live plan run of the same commit.** With auto-merge on, GitHub could merge before that plan was known. The gate stays `pending` and names the run, and that plan writes the gate when it publishes. When the run ended and the gate is still `pending`, comment `shipmate plan`. When no hold stands and the apply finds no live plan run but cannot read all the plan runs, the gate stays `pending` and the `summary` job fails. `CONTRACT.md` §Comment-ops lists the cases that stay open.
 - **A plan hold that an apply or a plan has read keeps the gate closed when the next read fails.** A retried write could turn the gate green over it.
 
 ## [0.77.0] — 2027-01-01

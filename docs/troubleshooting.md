@@ -1499,9 +1499,9 @@ nothing.
   still apply, it fails (§`shipmate unlock <env> --evict` failed: `a holder's
   run may still apply`).
 - After the lock step form, [repeat the apply](#repeat-an-apply): the new run
-  leaves the locked cell pending and applies the rest. "Re-run failed jobs" does not
-  re-run `detect`, so its `lock` job tries the same cells again, and a one-lane
-  run's re-run `entry` takes no lock, so every cell refuses.
+  leaves the locked cell pending and applies the cells that do not depend on it and may
+  apply. "Re-run failed jobs" does not re-run `detect`, so its `lock` job tries the same
+  cells again, and a one-lane run's re-run `entry` takes no lock, so every cell refuses.
 - "Re-run failed jobs" on an apply run re-runs its failed stages without the
   `lock` job, and a re-run `entry` acquires nothing. Every apply cell checks the lock before its cloud credentials and
   refuses if this pull request no longer holds it, which the `no longer holds its cell
@@ -2684,9 +2684,9 @@ writes the gate without reading those lists.
 
 For any other description that is not a hold (below), check whether the apply
 run's `summary` reached and passed its `Complete gate if every apply check is done`
-step. A `summary` cancelled after the result comment posted, for example, writes no
-gate. [Repeat the apply](#repeat-an-apply): once the command passes the apply
-requirements, its run's `summary` refreshes the gate whenever `review` succeeds and admits the
+step. A `summary` cancelled after the result comment posted and before the gate
+write, for example, writes no gate. [Repeat the apply](#repeat-an-apply): once the
+command passes the apply requirements, its run's `summary` refreshes the gate whenever `review` succeeds and admits the
 run, even when no cell is pending (`CONTRACT.md` §Comment-ops, "The aggregate
 gate").
 
@@ -3031,19 +3031,19 @@ the dependent's, whose plan reads the applied state.
 
 ### `Pull request #<n> head is <sha>, but this dispatch names <sha>`
 
-The apply run failed in its `review` job, before any wave, and nothing applied.
-The job reads the pull request the dispatch names and refuses unless that pull
-request's current head commit is the dispatched `ref`, compared whole. A push
-landed between the `shipmate apply` comment and the run. Wait for the new head's
-plan, then comment the same command again. After an automatic apply, the new
-head's plan decides; if a cell of an `auto` environment stays pending,
+The pull request's current head differs from the commit this apply was dispatched for.
+The `review` or the `detect` job found it before any wave, and nothing applied. Each reads the pull request
+the dispatch names and refuses unless its current head commit is the dispatched `ref`,
+compared whole. After a commented apply, wait for the new head's plan, then comment the
+same command again. An automatic apply has no comment to repeat: the new head's plan
+decides; if a cell of an `auto` environment stays pending,
 [repeat the apply](#repeat-an-apply).
 
 A run refused or cancelled in `review` after it claimed the command posts no
 apply comment and leaves the gate as it was. It posts a `🔴` reply on the pull
 request instead, which links the run: `its review check stopped the apply run
-before any cell applied` for a refusal, `the apply run was cancelled before it
-posted a result` for a cancel. A run cancelled while it waited in the pull
+before any cell applied` for a refusal of a commented apply, `the apply
+run was cancelled before it posted a result` for a cancel. A run cancelled while it waited in the pull
 request's apply queue, or in `review` before its claim was recorded, posts no
 reply of its own after the cancel; its `queue` job may already have posted a waits
 reply. [Repeat the apply](#repeat-an-apply) (`CONTRACT.md` §Outcome reply).
@@ -3080,8 +3080,8 @@ The same step refuses, also before any wave:
   request's plans no longer apply: recover its unapplied cells as
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
   says. A pull request closed without merging applies nothing.
-- **`Pull request #<n> is a draft`.** It was converted to a draft after the
-  comment. Mark it ready for review, then [repeat the apply](#repeat-an-apply).
+- **`Pull request #<n> is a draft`.** The pull request was a draft when
+  the job read it. Mark it ready for review, then [repeat the apply](#repeat-an-apply).
 - **`Pull request #<n> comes from a fork`.** See
   §`shipmate applies and unlocks only branches of this repository`.
 - **`Pull request #<n> does not exist in this repository; nothing applies.`**
@@ -3091,8 +3091,12 @@ The same step refuses, also before any wave:
 - **``Could not read pull request #<n> (gh exited <rc>); nothing applies.
   Comment the same command again; after an automatic apply, comment `shipmate apply`,
   which can also apply other environments' pending cells.``** The read failed for
-  another reason, such as a server error. The outcome reply says the review
-  check stopped the run; do what the refusal says.
+  another reason, such as a server error. Do what the refusal says. Where it shows
+  depends on the job that refused:
+  - `review` of a commented apply: the outcome reply says the review check stopped the
+    run, and the job's log has the refusal.
+  - `review` of an automatic apply: only the job's log, with no reply.
+  - `detect` when `review` succeeded and admitted the run: the result comment.
 
 ### `apply aborted: shipmate plan run <m> of this pull request is still <status> after 8 minutes`
 
