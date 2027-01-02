@@ -3081,7 +3081,7 @@ The same step refuses, also before any wave:
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
   says. A pull request closed without merging applies nothing.
 - **`Pull request #<n> is a draft`.** It was converted to a draft after the
-  comment. Mark it ready for review, then [repeat the apply](#repeat-an-apply).
+  apply was dispatched. Mark it ready for review, then [repeat the apply](#repeat-an-apply).
 - **`Pull request #<n> comes from a fork`.** See
   §`shipmate applies and unlocks only branches of this repository`.
 - **`Pull request #<n> does not exist in this repository; nothing applies.`**
