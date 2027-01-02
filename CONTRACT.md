@@ -278,13 +278,11 @@ fails, so its lane's later stages do not start, and the stage's `complete`
 writes the cell's check `success`. The apply result comment then shows that
 cell applied, the cells that did not start `not attempted`, and
 ``retry with `shipmate apply` ``, or ``retry with `shipmate apply <env>` `` after a
-targeted apply: comment the same apply command again (after an automatic apply,
-`shipmate apply`, which can also apply other environments' pending cells). It applies
-only the checks still pending. A `save` job that
-ends or is rejected before `Confirm the cell's state` reports `success` confirmed
-nothing; GitHub rejects one before its first step under `shipmate-engine`'s
-deployment branch policy or protection rules. A cell whose apply may have run is
-then held.
+targeted apply: [repeat the apply](docs/troubleshooting.md#repeat-an-apply). It
+applies only the checks still pending. A `save` job that ends or is rejected before
+`Confirm the cell's state` reports `success` confirmed nothing; GitHub rejects one
+before its first step under `shipmate-engine`'s deployment branch policy or protection
+rules. A cell whose apply may have run is then held.
 
 A held check holds until a person returns or completes it. GitHub ends a check
 left open for 14 days as `stale`, and a stale check holds nothing. The next bare
@@ -384,11 +382,11 @@ with `` could not list the check runs on <sha>; the step log names the cause ``;
 `detect` fails with `` the check-run listing on <sha> is incomplete `` or
 `` the check-run listing on <sha> holds a row that is not the shipmate App's
 or has no valid id, name, status or conclusion ``. Re-run the post-merge run;
-for `lock`, `entry`, `save` or an apply's `detect` comment the same apply command again
-(after an automatic apply, `shipmate apply`,
-which can also apply other environments' pending cells), since an apply's cells refuse a
-re-run, and for an unlock's `detect` the unlock. Past 50 pages every further read refuses on the same head: while the pull request is open,
-push a commit to plan a new head; on a merged head, follow
+for `lock`, `entry`, `save` or an apply's `detect`
+[repeat the apply](docs/troubleshooting.md#repeat-an-apply), since an apply's cells
+refuse a re-run, and for an unlock's `detect` the unlock. Past 50 pages every further
+read refuses on the same head: while the pull request is open, push a commit to plan a
+new head; on a merged head, follow
 [`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or post-merge
 `detect` refused the check-run listing.
 
@@ -754,10 +752,9 @@ the head (§Plan comment).
     fails the run rather than letting a cell apply or unlock — a check that did not
     happen is not a passed check. An unread listing's refusal names the
     cause; a 5xx, a timeout and most connection errors are retried twice first,
-    and a rate limit refuses at once and needs a wait before the next command.
-    The remedy is the same command again, its environment included, or a bare
-    `shipmate apply` after an automatic apply, which keeps the `needs` order and
-    can also apply other environments' pending cells; a re-run of an apply
+    and a rate limit refuses at once and needs a wait before the next command. The
+    remedy is to [repeat the apply](docs/troubleshooting.md#repeat-an-apply),
+    or to comment the unlock again; a re-run of an apply
     applies nothing (§Apply check lifecycle, "Re-runs").
   - It costs a caller nothing, but not because it needs nothing: listing
     environments needs `actions: read` — on a private repository the default
@@ -2531,8 +2528,8 @@ of its cell's concurrency group, a job timeout, or a `summary` at a full gate-wr
 it waits in the queue, by hand, at a full queue or as a stale run, runs
 no job of `apply-run.yml`: its apply checks and `shipmate / gate` stay as they
 were, and it posts no reply of its own after the cancel; its `queue` job may
-already have posted a waits reply. The command comment shows 👀 alone. Comment
-the command again.
+already have posted a waits reply. A command comment shows 👀 alone.
+[Repeat the apply](docs/troubleshooting.md#repeat-an-apply).
 
 `apply.yml`'s `queue` job cancels this pull request's stale apply runs and says which run this one
 waits behind. It runs beside `run`, outside the group, under an App token. It
@@ -2951,23 +2948,22 @@ workflow-run boundary:
     whole: the listing is still short of its `total_count` or still repeats a row
     after two more reads, lists a row with no id, or runs past 50 pages, or
     holds a row that is not the App's or has no valid id, name, status or conclusion, or
-    `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or comment
-    the same apply command again (after an automatic apply, `shipmate apply`, which
-    can also apply other environments' pending cells); past 50 pages a re-run refuses again on the same head,
-    so, while the pull request is open, push a commit to plan a new head
-    (`docs/troubleshooting.md` §`could not refresh the gate of <sha>`). Its waiting cells keep their
-    apply checks pending, so no refresh greens the gate until they apply. An
-    apply `summary` cancelled after the result comment posted, its own or a
-    one-cell run's `save`'s, refreshes no gate: the gate keeps its last write
-    until the next refresh, and `outcome` ends the `shipmate / apply run` check
-    (§Apply run check) and skips its reply when the `posted` output reached it;
-    when `save`'s POST landed but `posted` did not arrive (a lost response, a
-    lost runner, the step's timeout), `outcome` can still post its reply beside
-    the result comment. To refresh the gate, comment the same apply
-    command again (after an automatic apply, `shipmate apply`, which can also apply
-    other environments' pending cells): once the command passes the apply requirements (§Comment-ops), its run's
-    `summary` refreshes the gate whenever `review` succeeds and admits the run,
-    even when no cell is pending. The comment step stops at 5 minutes, which leaves the gate refresh the
+    `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or
+    [repeat the apply](docs/troubleshooting.md#repeat-an-apply); past 50 pages a
+    re-run refuses again on the same head, so, while the pull request is open, push a
+    commit to plan a new head (`docs/troubleshooting.md` §`could not refresh the gate
+    of <sha>`). Its waiting cells keep their apply checks pending, so no refresh
+    greens the gate until they apply. An apply `summary` cancelled after the result
+    comment posted, its own or a one-cell run's `save`'s, refreshes no gate: the gate
+    keeps its last write until the next refresh, and `outcome` ends the `shipmate /
+    apply run` check (§Apply run check) and skips its reply when the `posted` output
+    reached it; when `save`'s POST landed but `posted` did not arrive (a lost
+    response, a lost runner, the step's timeout), `outcome` can still post its reply
+    beside the result comment. To refresh the gate,
+    [repeat the apply](docs/troubleshooting.md#repeat-an-apply): once the command
+    passes the apply requirements (§Comment-ops), its run's `summary` refreshes the
+    gate whenever `review` succeeds and admits the run, even when no cell is pending.
+    The comment step stops at 5 minutes, which leaves the gate refresh the
     rest of the job's 15 minutes; a comment step stopped there after its POST
     landed leaves `posted` unwritten, so `outcome` may post an ended reply beside
     the result comment;
@@ -3275,9 +3271,8 @@ between refuses the whole run in `lock`, naming the holder
 re-plan. If #<n> has already merged or closed, comment `shipmate unlock <env>
 --evict` once #<n>'s apply and auto runs have ended ``), and no cell
 applies.
-This is the one case in which a locked cell stops the pull request's other
-cells. Comment the same apply command again (after an automatic apply,
-`shipmate apply`, which can also apply other environments' pending cells): its
+This is the one case in which a locked cell stops the pull request's other cells.
+[Repeat the apply](docs/troubleshooting.md#repeat-an-apply): its
 `detect` leaves that cell pending and the rest apply. "Re-run all jobs" of a commented apply applies
 nothing: its claim finds the comment taken (§Comment-ops, "Reactions and the
 comment claim"). "Re-run failed jobs" does
@@ -4640,12 +4635,11 @@ App key and why a pull request's own code cannot reach it.
   - A cell whose stage is not released fails without applying, so its job is red:
     when `entry-beside` refuses, fails or is cancelled, or when no release came
     within 10 minutes. It also fails when the run's jobs could not be read five
-    times in a row. No later step applies it: comment the same apply command
-    again; after an automatic apply, comment `shipmate apply`, which can also apply
-    other environments' pending cells. The result comment shows it `not attempted`. Its apply check
-    returns to `queued`, titled `Failed: ...` (§Apply check lifecycle), when the
-    release began or when `entry-beside` failed before its first step ended.
-    Otherwise the run leaves the check as it was.
+    times in a row. No later step applies it:
+    [repeat the apply](docs/troubleshooting.md#repeat-an-apply). The result comment
+    shows it `not attempted`. Its apply check returns to `queued`,
+    titled `Failed: ...` (§Apply check lifecycle), when the release began or when `entry-beside`
+    failed before its first step ended. Otherwise the run leaves the check as it was.
   - A cell takes its place in its `apply-<env>-<stack>` group before its stage is
     released. When `entry-beside` refuses while another run applies the cell, the
     result comment waits until that other apply ended.
@@ -6345,10 +6339,9 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   `<env>-apply`, or a corrupt, truncated or altered artifact)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
-  you to fix the runner and comment the same apply command again
-  (after an automatic apply, `shipmate apply`,
-  which can also apply other environments' pending cells). An artifact that cannot be
-  read names the same command for a disk failure, which is safe because the
+  you to fix the runner and
+  [repeat the apply](docs/troubleshooting.md#repeat-an-apply). An artifact that cannot
+  be read names the same remedy for a disk failure, which is safe because the
   refusal comes before any apply step. An encrypt failure in a plan cell
   names no re-run. The apply check stays pending in each case.
 - **Scope: the machine plan file.** `fingerprint.txt` and
