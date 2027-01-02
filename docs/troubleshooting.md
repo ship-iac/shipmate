@@ -3036,7 +3036,8 @@ The job reads the pull request the dispatch names and refuses unless that pull
 request's current head commit is the dispatched `ref`, compared whole. A push
 landed between the `shipmate apply` comment and the run. Wait for the new head's
 plan, then comment the same command again. After an automatic apply, the new
-head's plan decides; if no apply follows it, comment `shipmate apply`.
+head's plan decides; if a cell of an `auto` environment stays pending,
+[repeat the apply](#repeat-an-apply).
 
 A run refused or cancelled in `review` after it claimed the command posts no
 apply comment and leaves the gate as it was. It posts a `🔴` reply on the pull
@@ -3501,11 +3502,11 @@ starts, so a commented `shipmate plan` does not replace the refused run.
 
 ### `auto apply refused: pull request #<n> head is <sha>, but this run applies <sha>`
 
-A push landed after the autoplan. The new head's plan decides; if no
-apply follows it, comment `shipmate apply`. The `auto` run's `detect` reads
-the pull request until GitHub has computed its mergeability, up to 12 reads 5 s
-apart, and every read compares the head. The other refusals from that read use
-the comment-time wording, with these remedies:
+A push landed after the autoplan. The new head's plan decides; if a
+cell of an `auto` environment stays pending, [repeat the apply](#repeat-an-apply).
+The `auto` run's `detect` reads the pull request until GitHub has computed its
+mergeability, up to 12 reads 5 s apart, and every read compares the head. The
+other refusals from that read use the comment-time wording, with these remedies:
 
 - ``GitHub is still computing this PR's mergeability; wait a moment, then
   comment `shipmate apply` ``: still unknown after the last read.
@@ -3676,7 +3677,8 @@ reason. On every form it refuses when:
 - `pull request #<pr> is at <sha>, not at <head>, the head this apply was
   requested for`: a push landed since `detect`. Wait for the new head's plan,
   then comment the same command again. After an automatic apply, the new
-  head's plan decides; if no apply follows it, comment `shipmate apply`.
+  head's plan decides; if a cell of an `auto` environment stays pending,
+  [repeat the apply](#repeat-an-apply).
 - `could not confirm <what> (<why>)`: a read failed. Push, or
   [repeat the apply](#repeat-an-apply).
 - `the base branch moved from <sha> to <sha> since this apply was detected;

@@ -4492,8 +4492,9 @@ def test_verify_refuses_a_lock_it_cannot_read(monkeypatch, tmp_path, commit_answ
             _pull(head=OTHER),
             f"pull request #7 is at {OTHER}, not at {HEAD}, the head this apply was requested "
             "for; wait for the new head's plan, then comment the same command again; after an "
-            "automatic apply, the new head's plan decides, and if no apply follows it, comment "
-            "`shipmate apply`",
+            "automatic apply, the new head's plan decides, and if a cell of an `auto` "
+            "environment stays pending, comment `shipmate apply`, which can also apply other "
+            "environments' pending cells",
             id="head-moved",
         ),
         pytest.param(

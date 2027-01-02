@@ -891,8 +891,9 @@ def wait_mergeable(repo, pr_number, head):
     """`(base branch, base tip)` of the pull request, after re-reading it until GitHub has
     computed `mergeable` or `_MERGEABLE_READS` reads are spent, then refusing as
     `authorize.decide` does on its head repository, draft and mergeable state. Every read
-    refuses when the head moved: the new head's autoplan decides its own apply. A drift pull
-    request (`drift-record.is_drift_pull`) refuses on the first read, as does a read that cannot
+    refuses when the head moved: the new head's autoplan decides its own apply, and the
+    refusal names the command for an `auto` cell that stays pending. A drift pull request
+    (`drift-record.is_drift_pull`) refuses on the first read, as does a read that cannot
     tell: one with no head branch, or, on a drift branch, with no default branch or no integer
     `changed_files`. The base tip is the base branch's (`apply-gate.base_tip`); one that cannot be
     read refuses."""
@@ -904,7 +905,9 @@ def wait_mergeable(repo, pr_number, head):
         if sha != head:
             raise SystemExit(
                 f"::error::auto apply refused: pull request #{pr_number} head is {sha}, but this "
-                f"run applies {head}. The new head's autoplan decides its own apply."
+                f"run applies {head}. The new head's autoplan decides its own apply. If a cell of "
+                "an `auto` environment stays pending, comment `shipmate apply`, which can also "
+                "apply other environments' pending cells."
             )
         default = ((pr.get("base") or {}).get("repo") or {}).get("default_branch")
         ref = (pr.get("head") or {}).get("ref")
