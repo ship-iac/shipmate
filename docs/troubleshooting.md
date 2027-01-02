@@ -3031,8 +3031,8 @@ the dependent's, whose plan reads the applied state.
 
 ### `Pull request #<n> head is <sha>, but this dispatch names <sha>`
 
-The pull request's head changed after this apply was dispatched. The `review` or the
-`detect` job found it before any wave, and nothing applied. Each reads the pull request
+The pull request's current head differs from the commit this apply was dispatched for.
+The `review` or the `detect` job found it before any wave, and nothing applied. Each reads the pull request
 the dispatch names and refuses unless its current head commit is the dispatched `ref`,
 compared whole. After a commented apply, wait for the new head's plan, then comment the
 same command again. An automatic apply has no comment to repeat: the new head's plan
@@ -3080,8 +3080,8 @@ The same step refuses, also before any wave:
   request's plans no longer apply: recover its unapplied cells as
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
   says. A pull request closed without merging applies nothing.
-- **`Pull request #<n> is a draft`.** It was converted to a draft after the
-  apply was dispatched. Mark it ready for review, then [repeat the apply](#repeat-an-apply).
+- **`Pull request #<n> is a draft`.** The pull request was a draft when
+  the job read it. Mark it ready for review, then [repeat the apply](#repeat-an-apply).
 - **`Pull request #<n> comes from a fork`.** See
   §`shipmate applies and unlocks only branches of this repository`.
 - **`Pull request #<n> does not exist in this repository; nothing applies.`**
@@ -3096,7 +3096,7 @@ The same step refuses, also before any wave:
   - `review` of a commented apply: the outcome reply says the review check stopped the
     run, and the job's log has the refusal.
   - `review` of an automatic apply: only the job's log, with no reply.
-  - `detect` after `review` succeeded: the result comment.
+  - `detect` when `review` succeeded and admitted the run: the result comment.
 
 ### `apply aborted: shipmate plan run <m> of this pull request is still <status> after 8 minutes`
 
