@@ -26,8 +26,8 @@ for `newest`, `refuse-newer`, `refresh`, `settle`, `post`, `end` and `published`
 empty one before any API call, and looks up the id of the App's bot user `<slug>[bot]` once,
 before its first statuses listing; an invocation that lists no statuses makes no lookup. A
 `<sha>` that is not 40 lowercase hex characters is refused before any API call. A failed API call
-exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and `published`, and in
-`settle` for a run whose jobs cannot be listed, which counts as live. A call that fails
+exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and `published`, and
+for the plan runs `settle` lists (its paragraph below). A call that fails
 transiently retries twice, each retry noted on stderr. A gate write (`post`, `hold`,
 `publishing`, `end`, `refresh`, `settle`) that GitHub's secondary rate limit refuses also waits
 60 s and retries, noted on stderr, up to three waits per invocation.
@@ -53,11 +53,11 @@ warning, and a fail-closed caller prints its own `::error::`. `--counted` lists 
 `settle` is an apply's refresh. With every apply check done it looks for a live plan run of the
 commit, automatic or a `shipmate plan` of `<pr>`, since with auto-merge armed a green gate merges
 before that plan is known. It writes `success` when it finds none, `pending` naming the run
-(`PLAN_LIVE`, exit 0) when it finds one, and `pending` (`PLANS_UNREAD`, exit 1) when it cannot
-read the run lists. A run older than one that wrote a hold on the commit is not waited for: it
-refuses its own final gate (`refuse-newer`). A gate that is already green is written again
-without a look. `refresh` does not look: it runs inside a plan, and the one job that can end the
-wait would stop on its own run.
+(`PLAN_LIVE`, exit 0) when it finds one, and `pending` (`PLANS_UNREAD`, exit 1) when it finds
+none and could not read a run list whole. A run whose jobs cannot be listed counts as live. A run
+older than one that wrote a hold on the commit is not waited for: it refuses its own final gate
+(`refuse-newer`). A gate that is already green is written again without a look. `refresh` does not
+look: it runs inside a plan, and the one job that can end the wait would stop on its own run.
 
 `moved` and `replan` read the pull request through `_shipmate.pr_head`. `replan` prints the
 live head when it is not `<sha>`, the pull request is open and not a draft, and no run of the
