@@ -26,8 +26,9 @@ for `newest`, `refuse-newer`, `refresh`, `settle`, `post`, `end` and `published`
 empty one before any API call, and looks up the id of the App's bot user `<slug>[bot]` once,
 before its first statuses listing; an invocation that lists no statuses makes no lookup. A
 `<sha>` that is not 40 lowercase hex characters is refused before any API call. A failed API call
-exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and `published`. A call that
-fails transiently retries twice, each retry noted on stderr. A gate write (`post`, `hold`,
+exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and `published`, and in
+`settle` for a run whose jobs cannot be listed, which counts as live. A call that fails
+transiently retries twice, each retry noted on stderr. A gate write (`post`, `hold`,
 `publishing`, `end`, `refresh`, `settle`) that GitHub's secondary rate limit refuses also waits
 60 s and retries, noted on stderr, up to three waits per invocation.
 A hold (`is_hold`) is a `failure` gate or a publish hold: a `pending` gate whose description is
@@ -38,10 +39,10 @@ anything else it prints why, writes nothing and exits 0.
 appears while its write retries: each caller decides whether a hold fails its step. A hold from this
 run or an older one is read again first, up to three times two seconds apart, since a statuses
 read right after this run's own write can return the write before it; only a status write
-newer than the hold, by status id, clears it. `refuse-newer` prints its
-refusal as an `::error::` line and exits `NEWER`, so a caller tells a newer run from a failed
-read (exit 1); `post` re-runs it before each retry, so it can exit `NEWER` too. `checks`
-serves `_shipmate.check_runs` to the bash sites: UTF-8 with LF line ends
+newer than the hold, by status id, clears it, and a re-read that fails leaves it standing.
+`refuse-newer` prints its refusal as an `::error::` line and exits `NEWER`, so a caller tells a
+newer run from a failed read (exit 1); `post` re-runs it before each retry, so it can exit
+`NEWER` too. `checks` serves `_shipmate.check_runs` to the bash sites: UTF-8 with LF line ends
 on any host, and a malformed `<sha>` or a failed listing exits 1 unannotated, a failed listing
 with the command and gh's stderr after any retry notices: a caller that degrades prints its own
 warning, and a fail-closed caller prints its own `::error::`. `--counted` lists through
@@ -53,8 +54,10 @@ warning, and a fail-closed caller prints its own `::error::`. `--counted` lists 
 commit, automatic or a `shipmate plan` of `<pr>`, since with auto-merge armed a green gate merges
 before that plan is known. It writes `success` when it finds none, `pending` naming the run
 (`PLAN_LIVE`, exit 0) when it finds one, and `pending` (`PLANS_UNREAD`, exit 1) when it cannot
-read the run lists. A gate that is already green is written again without a look. `refresh` does
-not look: it runs inside a plan, and the one job that can end the wait would stop on its own run.
+read the run lists. A run older than one that wrote a hold on the commit is not waited for: it
+refuses its own final gate (`refuse-newer`). A gate that is already green is written again
+without a look. `refresh` does not look: it runs inside a plan, and the one job that can end the
+wait would stop on its own run.
 
 `moved` and `replan` read the pull request through `_shipmate.pr_head`. `replan` prints the
 live head when it is not `<sha>`, the pull request is open and not a draft, and no run of the
@@ -135,6 +138,7 @@ from _shipmate import (
     sleep,
     status_text,
     validate_head_sha,
+    warn,
     write_retried,
 )
 
@@ -269,6 +273,11 @@ def is_hold(gate):
     return gate[0] == "failure" or _publish_hold(gate)
 
 
+def _hold_runs(gates):
+    """The run id of each hold (`is_hold`) among `gates`, `_gates` tuples, that names a run."""
+    return [int(gate[1]) for gate in gates if is_hold(gate) and gate[1] != "-"]
+
+
 def newer_hold(sha):
     """The highest run id among the holds (`is_hold`) on `sha` written by a run newer than this
     one, or None.
@@ -278,12 +287,7 @@ def newer_hold(sha):
     gate its own publish hold. Only plan runs write a hold before a merge, so a newer one is a
     newer plan of the same head."""
     this_run = _this_run()
-    runs = [
-        int(gate[1])
-        for gate in _gates(sha)
-        if is_hold(gate) and gate[1] != "-" and int(gate[1]) > this_run
-    ]
-    return max(runs) if runs else None
+    return max((run_id for run_id in _hold_runs(_gates(sha)) if run_id > this_run), default=None)
 
 
 def _this_run():
@@ -301,14 +305,16 @@ def _may_lag(gate):
     return int(gate[1]) <= _this_run()
 
 
-def _refuse_held(sha, seen=None):
-    """Exit `HELD` when the newest gate on `sha` is a hold (`is_hold`), reading again up to
-    `HOLD_REREADS` times while that hold may lag this run's own write (`_may_lag`).
+def _standing_hold(sha, seen):
+    """The hold (`is_hold`) that stands on `sha`, or None: the newest gate, read again up to
+    `HOLD_REREADS` times while it is a hold that may lag this run's own write (`_may_lag`).
 
     A re-read showing a gate that is no hold clears the hold only when its status id is higher
     than that of every hold read so far: any other is a stale read under a hold. A re-read
-    showing a hold that cannot lag refuses at once. Accepted cost: a hold an apply run
-    refreshes over waits `HOLD_REREADS * HOLD_REREAD_WAIT` seconds before it refuses.
+    showing a hold that cannot lag ends the reads, as does one that fails: its error would be
+    transient to a write's retry, which would start over without the hold. Accepted cost: a
+    hold an apply run refreshes over waits `HOLD_REREADS * HOLD_REREAD_WAIT` seconds before it
+    refuses.
 
     `seen` is a gate the caller read before: when it is a hold, it stands over a first read
     that shows no status with a higher id."""
@@ -321,14 +327,23 @@ def _refuse_held(sha, seen=None):
         if hold is None or not _may_lag(hold):
             break
         sleep(HOLD_REREAD_WAIT)
-        newest = newest_gate(sha)
+        try:
+            newest = newest_gate(sha)
+        except SystemExit as exc:
+            warn(exit_text(exc))
+            break
         if newest and is_hold(newest):
             highest = max(highest, newest[2])
             if not _may_lag(newest):
                 hold = newest
         elif newest and newest[2] > highest:
             hold = None
-    if hold:
+    return hold
+
+
+def _refuse_held(sha, seen=None):
+    """Exit `HELD` when a hold stands on `sha` (`_standing_hold`)."""
+    if _standing_hold(sha, seen):
         print(
             f"{GATE_CONTEXT} is held for {sha}; its status description on the pull request names "
             "the cause. A hold clears only when a new plan run rewrites the gate: comment "
@@ -401,47 +416,56 @@ def refresh(sha):
     post(sha, "success", ALL_APPLIED, before_retry=lambda: _refuse_held(sha))
 
 
+def _read_whole(read):
+    """`(rows, whole)` of `read`, which returns the same for one read of a run list: the rows of
+    every read, one after another until a read is whole."""
+    rows, whole = read()
+    for _ in range(LOOK_REREADS):
+        if whole or _past_deadline(LOOK_REREAD_WAIT):
+            break
+        sleep(LOOK_REREAD_WAIT)
+        more, whole = read()
+        rows += more
+    return rows, whole
+
+
+def _automatic_plans(sha):
+    """`(rows, whole)` of one read of the automatic plan runs of `sha`."""
+    rows = []
+    path = f"repos/{_repo()}/actions/workflows/{SHIPMATE_WORKFLOW}/runs"
+    query = f"event=pull_request_target&head_sha={sha}"
+    listed = _pages(f"{path}?{query}", "workflow_runs", run, counted=True, seen=rows)
+    return rows, listed is not None
+
+
 def _listed_plans(sha, pr):
     """`(rows, unread)`: every readable row any read of one look showed, of the live
     `shipmate plan` runs of `pr` and of the automatic plan runs of `sha`, and the name of each
     list that is incomplete or holds a row without an int id or a str status. A row a later read
     omits stays: a run that changes status between two listings can be missed."""
-    commanded, whole = live_plan_runs(_repo(), pr, run, counted=True)
-    for _ in range(LOOK_REREADS):
-        if whole or _past_deadline(LOOK_REREAD_WAIT):
-            break
-        sleep(LOOK_REREAD_WAIT)
-        more, whole = live_plan_runs(_repo(), pr, run, counted=True)
-        commanded += more
-    automatic = []
-    query = f"event=pull_request_target&head_sha={sha}"
-    listed = _pages(
-        f"repos/{_repo()}/actions/workflows/{SHIPMATE_WORKFLOW}/runs?{query}",
-        "workflow_runs",
-        run,
-        counted=True,
-        rereads=LOOK_REREADS,
-        seen=automatic,
-    )
+    commanded = _read_whole(lambda: live_plan_runs(_repo(), pr, run, counted=True))
+    automatic = _read_whole(lambda: _automatic_plans(sha))
     rows, unread = [], []
-    for name, found, complete in (
-        ("the automatic plan runs of the commit", automatic, listed is not None),
-        (f"the `shipmate plan` runs of pull request #{pr}", commanded, whole),
+    for name, (found, whole) in (
+        ("the automatic plan runs of the commit", automatic),
+        (f"the `shipmate plan` runs of pull request #{pr}", commanded),
     ):
         good = [r for r in found if _listed_run(r, "status")]
         rows += good
-        if not complete or len(good) < len(found):
+        if not whole or len(good) < len(found):
             unread.append(name)
     return rows, unread
 
 
-def _attempt_rank(row):
-    """`row`'s run attempt. One that is no int ranks above every int, as it passes no `_at`, but
-    below every int on a `completed` row, which must not hide a live row of its run."""
-    attempt = row.get("run_attempt")
-    if type(attempt) is int:
-        return attempt
-    return -math.inf if row["status"] == "completed" else math.inf
+def _rank(row):
+    """Orders the rows of one run by attempt, a live row above a `completed` one of the same
+    attempt: a run started again reads `queued` at its old attempt for seconds. An attempt that
+    is no int ranks above every int, as it passes no `_at`, but below every int on a `completed`
+    row, which must not hide a live one."""
+    attempt, live = row.get("run_attempt"), row["status"] != "completed"
+    if type(attempt) is not int:
+        attempt = math.inf if live else -math.inf
+    return attempt, live
 
 
 def _at(jobs, names, attempt):
@@ -472,15 +496,17 @@ def _verdict(run_id, attempt):
     return "live"
 
 
-def _live_plan(sha, pr):
+def _live_plan(sha, pr, newest_hold):
     """The highest id of a live plan run of `sha` or `pr`, else the lists that could not be read
-    (`_listed_plans`), empty when there is none. One stderr line names each run judged."""
+    (`_listed_plans`), empty when there is none. A run older than `newest_hold`, the highest run
+    id that wrote a hold on `sha`, is superseded: `refuse-newer` stops its final gate, so nothing
+    would end a wait for it. One stderr line names each run judged."""
     start = clock()
     with gh_deadline(LOOK_DEADLINE):
         rows, unread = _listed_plans(sha, pr)
-        newest = {r["id"]: r for r in sorted(rows, key=_attempt_rank)}
+        newest = {r["id"]: r for r in sorted(rows, key=_rank)}
         judged = {
-            i: _verdict(i, newest[i].get("run_attempt"))
+            i: "superseded" if i < newest_hold else _verdict(i, newest[i].get("run_attempt"))
             for i in sorted(newest)
             if newest[i]["status"] != "completed"
         }
@@ -524,10 +550,12 @@ def _settle(sha, pr):
     the last read before each write: `gate-hold` writes outside that queue."""
     if not _applies_done(sha):
         return
-    first = newest_gate(sha)
+    gates = _gates(sha)
+    first = gates[0] if gates else None
     refuse = functools.partial(_refuse_held, sha, first)
     green = first is not None and first[0] == "success"
-    look = (lambda: None) if green else functools.partial(_live_plan, sha, pr)
+    newest_hold = max(_hold_runs(gates), default=0)
+    look = (lambda: None) if green else functools.partial(_live_plan, sha, pr, newest_hold)
     found = look()
     refuse()
     found = found or _green(sha, look, refuse)
