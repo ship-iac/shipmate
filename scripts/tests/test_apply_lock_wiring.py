@@ -40,7 +40,8 @@ _MATCH_RUN = (
     "set -euo pipefail\n"
     'if [[ -z "$REVIEW" || -z "$DETECT" || "$REVIEW" != "$DETECT" ]]; then\n'
     "  msg=\"the review decision changed while this run started (review read '$REVIEW', "
-    "detect read '$DETECT'); comment \\`shipmate apply\\` on the pull request again\"\n"
+    "detect read '$DETECT'); comment the same apply command again (after an automatic apply, "
+    "\\`shipmate apply\\`, which can also apply other environments' pending cells)\"\n"
     '  echo "refusal=$msg" >> "$GITHUB_OUTPUT"\n'
     '  echo "::error::$msg"\n'
     "  exit 1\n"
@@ -155,7 +156,8 @@ def test_two_differing_or_empty_reads_refuse(tmp_path, review, detect):
     case pair; unquote the right side -- red on `*`."""
     said = (
         f"the review decision changed while this run started (review read '{review}', detect "
-        f"read '{detect}'); comment `shipmate apply` on the pull request again"
+        f"read '{detect}'); comment the same apply command again (after an automatic "
+        "apply, `shipmate apply`, which can also apply other environments' pending cells)"
     )
     assert _match(tmp_path, review, detect) == (1, f"::error::{said}\n", f"refusal={said}\n")
 

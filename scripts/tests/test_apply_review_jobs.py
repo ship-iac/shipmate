@@ -114,7 +114,9 @@ _RD_STEP = {
             'if [[ "$rc" -ne 0 ]]; then',
             (
                 '  refuse "Could not read pull request #$PR_NUMBER (gh exited $rc); '
-                'nothing applies. Comment \\`shipmate apply\\` on the pull request again."'
+                "nothing applies. Comment the same command again; after an automatic apply, "
+                "comment \\`shipmate apply\\`, which can also apply other environments' pending "
+                'cells."'
             ),
             "fi",
             'if [[ -z "$pr" ]]; then',
@@ -149,7 +151,9 @@ _RD_STEP = {
             'if [[ "$head" != "$REF" ]]; then',
             (
                 '  refuse "Pull request #$PR_NUMBER head is $head, but this dispatch names '
-                '$REF; nothing applies. Comment \\`shipmate apply\\` on the pull request."'
+                "$REF; nothing applies. Comment the same command again; after an automatic apply, "
+                "comment \\`shipmate apply\\`, which can also apply other environments' pending "
+                'cells."'
             ),
             "fi",
             "# NONE: no review rule, or code-owner review owns no changed file.",
@@ -406,8 +410,9 @@ def test_a_failed_read_refuses_without_unbound(tmp_path):
     empty output reaches the null-pull-request refusal, which writes `unbound`; its `refuse`
     call echoes the `::error::` line and exits without writing `refusal=`."""
     said = (
-        "Could not read pull request #7 (gh exited 1); nothing applies. Comment "
-        "`shipmate apply` on the pull request again."
+        "Could not read pull request #7 (gh exited 1); nothing applies. Comment the "
+        "same command again; after an automatic apply, comment `shipmate apply`, which can also "
+        "apply other environments' pending cells."
     )
     assert _run_rd(tmp_path, None, gh=_BAD_GATEWAY_GH) == (
         1,
@@ -496,7 +501,8 @@ def test_a_head_differing_in_the_last_character_refuses(tmp_path):
     other = _HEAD[:-1] + "8"
     said = (
         f"Pull request #7 head is {other}, but this dispatch names {_HEAD}; "
-        "nothing applies. Comment `shipmate apply` on the pull request."
+        "nothing applies. Comment the same command again; after an automatic apply, comment "
+        "`shipmate apply`, which can also apply other environments' pending cells."
     )
     assert _run_rd(tmp_path, {**_OPEN, "headRefOid": other}) == (
         1,
@@ -515,7 +521,8 @@ def test_a_ref_carrying_newlines_writes_one_refusal_line(tmp_path):
     forged = f"{_HEAD}\ndecision=APPROVED\r\nunbound=true"
     said = (
         f"Pull request #7 head is {_HEAD}, but this dispatch names {_HEAD} decision=APPROVED  "
-        "unbound=true; nothing applies. Comment `shipmate apply` on the pull request."
+        "unbound=true; nothing applies. Comment the same command again; after an automatic apply, "
+        "comment `shipmate apply`, which can also apply other environments' pending cells."
     )
     assert _run_rd(tmp_path, _OPEN, ref=forged) == (1, f"::error::{said}\n", f"refusal={said}\n")
 

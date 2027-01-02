@@ -597,9 +597,14 @@ _ENDED = {"status": "completed", "run_attempt": 1}
 #: The cell's jobs as an engine before stages named them, which no reader matches.
 _LEVEL_SHAPE = "apply / run / L0 / dev-eu / stacks/app"
 _BY_HAND = "docs/troubleshooting.md section Return an in-progress apply check by hand"
+#: Hand-written, never read from a script.
+_AGAIN = (
+    "comment the same apply command again (after an automatic apply, `shipmate apply`, which can "
+    "also apply other environments' pending cells)"
+)
 _UNREADABLE = (
     "::error::apply refused: stacks/app / dev-eu: run 77 could not be read completely; "
-    f"re-run `shipmate apply`. If it fails the same way, follow {_BY_HAND}."
+    f"{_AGAIN}. If it fails the same way, follow {_BY_HAND}."
 )
 #: `(link, run, jobs, refusal)` per cause a holder of `held_check` reads as, hand-written: the
 #: whole refusal of an apply, or None when the cell applies.
@@ -610,7 +615,7 @@ HELD_CASES = {
         None,
         (
             "::error::apply refused: stacks/app / dev-eu are held in progress by run 77, which is "
-            "still running. Wait for it to end, then re-run `shipmate apply`."
+            f"still running. Wait for it to end, then {_AGAIN}."
         ),
     ),
     "ended unsaved": (
@@ -631,7 +636,7 @@ HELD_CASES = {
         (
             "::error::apply refused: stacks/app / dev-eu were left in progress by run 77, which "
             "may have applied them; their state is confirmed. Follow "
-            f"{_BY_HAND}, then re-run `shipmate apply`."
+            f"{_BY_HAND}, then {_AGAIN}."
         ),
     ),
     "old job shape": (
@@ -701,7 +706,7 @@ HELD_CASES = {
         ],
         (
             "::error::apply refused: stacks/app / dev-eu are held in progress by run 77, which is "
-            "still running. Wait for it to end, then re-run `shipmate apply`."
+            f"still running. Wait for it to end, then {_AGAIN}."
         ),
     ),
     "ended cancelled in progress": (
@@ -740,7 +745,7 @@ HELD_CASES = {
         None,
         (
             "::error::apply refused: stacks/app / dev-eu: apply check 1 is in progress with no run "
-            f"named; follow {_BY_HAND}, then re-run `shipmate apply`."
+            f"named; follow {_BY_HAND}, then {_AGAIN}."
         ),
     ),
 }

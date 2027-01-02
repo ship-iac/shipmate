@@ -47,6 +47,11 @@ RUN_CHECK = "shipmate / apply run"
 PLAN_RUN_CHECK = "shipmate / plan run"
 #: Both run checks: display only, each stays in progress for a whole run.
 RUN_CHECKS = (RUN_CHECK, PLAN_RUN_CHECK)
+#: The same command, since a bare apply can select more environments than a targeted one did.
+REAPPLY = (
+    "comment the same apply command again (after an automatic apply, `shipmate apply`, which can "
+    "also apply other environments' pending cells)"
+)
 # Named `APP_KEY_NAME`, not `..._SECRET`: ruff's S105 hardcoded-password rule fires on a
 # "SECRET" token in the binding name, and this is a secret's *name*.
 APP_KEY_NAME = "SHIPMATE_APP_PRIVATE_KEY"

@@ -55,7 +55,7 @@ runs:
           refuse "Pull request #$PR_NUMBER does not exist in this repository; nothing applies."
         fi
         if [[ "$rc" -ne 0 ]]; then
-          refuse "Could not read pull request #$PR_NUMBER (gh exited $rc); nothing applies. Comment \`shipmate apply\` on the pull request again."
+          refuse "Could not read pull request #$PR_NUMBER (gh exited $rc); nothing applies. Comment the same command again; after an automatic apply, comment \`shipmate apply\`, which can also apply other environments' pending cells."
         fi
         if [[ -z "$pr" ]]; then
           echo "unbound=true" >> "$GITHUB_OUTPUT"
@@ -77,7 +77,7 @@ runs:
           refuse "Pull request #$PR_NUMBER comes from a fork; nothing applies."
         fi
         if [[ "$head" != "$REF" ]]; then
-          refuse "Pull request #$PR_NUMBER head is $head, but this dispatch names $REF; nothing applies. Comment \`shipmate apply\` on the pull request."
+          refuse "Pull request #$PR_NUMBER head is $head, but this dispatch names $REF; nothing applies. Comment the same command again; after an automatic apply, comment \`shipmate apply\`, which can also apply other environments' pending cells."
         fi
         # NONE: no review rule, or code-owner review owns no changed file.
         echo "decision=$rd" >> "$GITHUB_OUTPUT"

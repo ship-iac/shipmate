@@ -87,18 +87,18 @@ def _review_reason(review_decision, environment="", exempt_envs=frozenset()):
                 f"not authorized: PR review is required by the branch ruleset "
                 f"and has not been satisfied, and `environments.{environment}.review` is "
                 f"not `false` in `.github/shipmate-config.yml`; obtain the "
-                f"required approving review(s), then re-run `shipmate apply`."
+                f"required approving review(s), then comment the same command again."
             )
         return (
             "not authorized: PR review is required by the branch ruleset and "
             "has not been satisfied; obtain the required approving review(s), "
-            "then re-run `shipmate apply`."
+            "then comment the same command again."
         )
     if review_decision == "CHANGES_REQUESTED":
         return (
             "not authorized: changes were requested on this PR; resolve them "
-            "and get a fresh approval (or dismiss the review), then re-run "
-            "`shipmate apply`."
+            "and get a fresh approval (or dismiss the review), then "
+            "comment the same command again."
         )
     return None
 
@@ -230,7 +230,7 @@ def _ready_reason(pr, *, retry=None):
         if state in ("", "unknown"):
             # GitHub computes mergeability asynchronously; null/unknown means
             # "not computed yet", NOT a real conflict — don't misattribute.
-            then = f", then {retry}" if retry else " and re-run `shipmate apply`"
+            then = f", then {retry}" if retry else " and comment the same command again"
             return f"GitHub is still computing this PR's mergeability; wait a moment{then}."
         return (
             f"PR is not mergeable (state: {state}); resolve conflicts "
@@ -292,7 +292,7 @@ def decide(
             "plan run. If `shipmate / gate` is red, or pending with a description naming a "
             "plan run that has ended, its description says why; if it is green, there is "
             "nothing to apply; otherwise wait for this head's plan run, or start one "
-            "(comment `shipmate plan` or push), then `shipmate apply` again."
+            "(comment `shipmate plan` or push), then comment the same apply command again."
         )
     return True, ""
 

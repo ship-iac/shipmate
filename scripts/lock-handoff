@@ -24,7 +24,7 @@ import json
 import os
 import re
 
-from _shipmate import json_or_none, one_line, run_annotated, write_outputs
+from _shipmate import REAPPLY, json_or_none, one_line, run_annotated, write_outputs
 
 #: A missing or garbled handoff is engine wiring, so a retry repeats it.
 DEFECT = (
@@ -91,7 +91,7 @@ def _handoff_cells(lock):
     if not (isinstance(review, str) and review and review == detect):
         refuse(
             f"the review decision changed while this run started (review read '{review}', "
-            f"detect read '{detect}'); comment `shipmate apply` on the pull request again"
+            f"detect read '{detect}'); {REAPPLY}"
         )
     cells = handoff["cells"]
     count = sum(_counts(os.environ.get("SHIPMATE_STAGE_COUNTS", "")))

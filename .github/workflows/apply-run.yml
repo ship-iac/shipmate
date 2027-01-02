@@ -275,7 +275,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$REVIEW" || -z "$DETECT" || "$REVIEW" != "$DETECT" ]]; then
-            msg="the review decision changed while this run started (review read '$REVIEW', detect read '$DETECT'); comment \`shipmate apply\` on the pull request again"
+            msg="the review decision changed while this run started (review read '$REVIEW', detect read '$DETECT'); comment the same apply command again (after an automatic apply, \`shipmate apply\`, which can also apply other environments' pending cells)"
             echo "refusal=$msg" >> "$GITHUB_OUTPUT"
             echo "::error::$msg"
             exit 1

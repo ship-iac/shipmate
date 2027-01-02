@@ -16,7 +16,7 @@ remedy appended (`plan-download.remedy`).
 import json
 import os
 
-from _shipmate import _load, run_annotated
+from _shipmate import REAPPLY, _load, run_annotated
 
 pd = _load("plan-download")
 
@@ -46,8 +46,8 @@ FAILSAFES = [
             "plan artifact could not be decrypted (no encryption key; failed authentication: a "
             "rotated encryption key, different values on <env>-plan and <env>-apply, or a corrupt, "
             "truncated or altered artifact; or an "
-            "openssl or disk failure on the runner, which another `shipmate apply` of this "
-            "environment clears when transient); docs/troubleshooting.md gives each remedy"
+            f"openssl or disk failure on the runner: when it was transient, {REAPPLY}); "
+            "docs/troubleshooting.md gives each remedy"
         ),
     ),
     (

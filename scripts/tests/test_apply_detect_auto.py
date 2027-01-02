@@ -561,7 +561,7 @@ def test_the_pusher_output_is_the_admitted_autoplans_actor_not_this_runs(tmp_pat
 def test_mergeability_null_on_every_read_refuses_after_the_bound(tmp_path, monkeypatch):
     """Mutation: `_MERGEABLE_READS = 11` -- the read count reddens. Mutation: break on the first
     read -- the read count reddens. Mutation: drop `retry=_AUTO_RETRY` from `wait_mergeable` --
-    the commenter's `re-run` wording, red."""
+    the commenter's wording, red."""
     calls, sleeps = [], []
     pull = {**PULL_OK, "mergeable": None, "mergeable_state": "unknown"}
     code = _refusal(tmp_path, monkeypatch, pulls=[pull] * 12, calls=calls, sleeps=sleeps)

@@ -59,6 +59,7 @@ import time
 
 from _shipmate import (
     READ_ERRORS,
+    REAPPLY,
     RUN_CHECKS,
     Refused,
     _load,
@@ -561,7 +562,7 @@ def _held_text(cause, ident, cells):
     if cause == "live":
         return (
             f"{names} are held in progress by run {ident}, which is still running. Wait for it "
-            "to end, then re-run `shipmate apply`."
+            f"to end, then {REAPPLY}."
         )
     if cause == "ended":
         return (
@@ -570,7 +571,7 @@ def _held_text(cause, ident, cells):
             "confirmed, then return or complete each check as in docs/troubleshooting.md section "
             f"{BY_HAND}."
         )
-    return held_text(cause, ident, names, "re-run `shipmate apply`")
+    return held_text(cause, ident, names, REAPPLY)
 
 
 def held_text(cause, ident, names, rerun):
@@ -971,7 +972,7 @@ def _base_tip(repo, pr_number, lead, remedy, pull=None):
 def _read_base(repo, pr_number):
     """`_base_tip` of pull request `pr_number` from one pull request read, refused with the
     commanded forms' remedy."""
-    return _base_tip(repo, pr_number, "apply refused", "; comment `shipmate apply` again.")
+    return _base_tip(repo, pr_number, "apply refused", "; comment the same command again.")
 
 
 def refuse_behind(repo, pr_number, selected, lines, app_id, stacks):

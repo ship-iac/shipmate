@@ -39,7 +39,8 @@ MISWIRED = (
 def _match(review, detect):
     return (
         f"the review decision changed while this run started (review read '{review}', detect "
-        f"read '{detect}'); comment `shipmate apply` on the pull request again"
+        f"read '{detect}'); comment the same apply command again (after an automatic "
+        "apply, `shipmate apply`, which can also apply other environments' pending cells)"
     )
 
 

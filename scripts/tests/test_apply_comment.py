@@ -2362,7 +2362,7 @@ def test_the_compact_form_keeps_every_blocker_and_its_remedy():
 
 _REFUSAL = (
     "not authorized: changes were requested on this PR; resolve them and get a fresh approval "
-    "(or dismiss the review), then re-run `shipmate apply`."
+    "(or dismiss the review), then comment the same command again."
 )
 
 
@@ -2377,7 +2377,7 @@ def test_a_detect_refusal_sits_in_a_fence_under_the_failed_verdict():
         f"### shipmate apply dev-eu\n\n🔴 failed {AT}\n\n"
         "```\n"
         "not authorized: changes were requested on this PR; resolve them and get a fresh approval "
-        "(or dismiss the review), then re-run `shipmate apply`.\n"
+        "(or dismiss the review), then comment the same command again.\n"
         "```\n\n" + HINT
     )
 
@@ -2401,7 +2401,7 @@ def test_a_detect_refusal_by_rule_reads_refused():
         f"### shipmate apply dev-eu\n\n🔴 refused {AT}\n\n"
         "```\n"
         "not authorized: changes were requested on this PR; resolve them and get a fresh approval "
-        "(or dismiss the review), then re-run `shipmate apply`.\n"
+        "(or dismiss the review), then comment the same command again.\n"
         "```\n\n" + HINT
     )
 
@@ -2460,7 +2460,7 @@ def test_an_auto_run_refused_at_detect_says_auto_without_a_login_above_the_fence
         "dispatched as an `apply_mode: auto` apply\n\n"
         "```\n"
         "not authorized: changes were requested on this PR; resolve them and get a fresh approval "
-        "(or dismiss the review), then re-run `shipmate apply`.\n"
+        "(or dismiss the review), then comment the same command again.\n"
         "```\n\n" + HINT
     )
 
@@ -2540,7 +2540,7 @@ def test_main_renders_a_failed_detects_refusal_without_cells(monkeypatch, tmp_pa
         f"### shipmate apply dev-eu\n\n🔴 failed {_MAIN_AT}\n\n"
         "```\n"
         "not authorized: changes were requested on this PR; resolve them and get a fresh approval "
-        "(or dismiss the review), then re-run `shipmate apply`.\n"
+        "(or dismiss the review), then comment the same command again.\n"
         "```\n\n" + HINT
     )
 
@@ -2571,7 +2571,7 @@ def test_main_renders_the_detect_refusal_from_the_render_step_env(monkeypatch, t
         f"### shipmate apply dev-eu\n\n🔴 failed {_MAIN_AT}\n\n"
         "```\n"
         "not authorized: changes were requested on this PR; resolve them and get a fresh approval "
-        "(or dismiss the review), then re-run `shipmate apply`.\n"
+        "(or dismiss the review), then comment the same command again.\n"
         "```\n\n" + HINT
     )
 
